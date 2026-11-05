@@ -33,10 +33,10 @@
 #include <ui/__/editor.hpp>
 
 #include <QButtonGroup>
-#include <QCheckBox>
 #include <QFrame>
 #include <QObject>
 #include <QPointer>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -44,6 +44,7 @@
 #include <cstddef>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace sight::module::ui::qt::series
 {
@@ -57,6 +58,11 @@ namespace sight::module::ui::qt::series
  * - \b image_selected(string): emitted when an image becomes active.
  * - \b image_visibility_changed(string, bool): emitted when image visibility changes.
  * - \b model_selected(string, bool): emitted when reconstruction visibility changes.
+ * - \b comparison_side_by_side_validated(): emitted when two images have been selected for comparison.
+ * - \b comparison_left_selected(string, bool): visibility of an image in the left comparison view.
+ * - \b comparison_right_selected(string, bool): visibility of an image in the right comparison view.
+ * - \b comparison_side_by_side_model_series_validated(): emitted when a pair containing a mesh is ready for 3D
+ *   comparison.
  *
  * @section XML XML Configuration
  * @code{.xml}
@@ -71,10 +77,17 @@ namespace sight::module::ui::qt::series
  * - \b series_set [sight::data::series_set]: image and model series to display.
  * - \b model_series [sight::data::model_series] (optional): model series to display.
  *
+ * @subsection Output Output
+ * - \b comparison_left_image [sight::data::image_series] (optional): selected left image.
+ * - \b comparison_right_image [sight::data::image_series] (optional): selected right image.
+ * - \b comparison_left_model [sight::data::model_series] (optional): selected left mesh.
+ * - \b comparison_right_model [sight::data::model_series] (optional): selected right mesh.
+ *
  * @subsection Configuration Configuration
  * - \b thumbnail_width (optional, default=128): thumbnail width in pixels.
  * - \b thumbnail_height (optional, default=96): thumbnail height in pixels.
  * - \b thumbnail_color (optional, default="#00000000"): thumbnail background color.
+ * - \b comparison_requested (optional): emitted when a comparison is requested.
  */
 class image_manager_widget final :
     public QObject,
@@ -84,7 +97,6 @@ Q_OBJECT
 
 public:
 
-    /// Stores the user state of a series card.
     struct series_state
     {
         std::string alias;
@@ -105,7 +117,26 @@ public:
         using image_selected_t = core::com::signal<void (std::string)>;
         static inline const signal_key_t IMAGE_SELECTED = "image_selected";
 
-        /// Emitted when model visibility changes.
+        /// Emitted when two images have been selected for comparison.
+        using comparison_side_by_side_validated_t = core::com::signal<void ()>;
+        static inline const signal_key_t COMPARISON_SIDE_BY_SIDE_VALIDATED = "comparison_side_by_side_validated";
+
+        /// Emitted when two meshes have been selected for comparison.
+        using comparison_side_by_side_model_series_validated_t = core::com::signal<void ()>;
+        static inline const signal_key_t COMPARISON_SIDE_BY_SIDE_MODEL_SERIES_VALIDATED =
+            "comparison_side_by_side_model_series_validated";
+
+        using comparison_deactivated_t = core::com::signal<void ()>;
+        static inline const signal_key_t COMPARISON_DEACTIVATED = "comparison_deactivated";
+
+        using comparison_requested_t = core::com::signal<void ()>;
+        static inline const signal_key_t COMPARISON_REQUESTED = "comparison_requested";
+
+        using comparison_image_visibility_t = core::com::signal<void (std::string, bool)>;
+        static inline const signal_key_t COMPARISON_LEFT_SELECTED  = "comparison_left_selected";
+        static inline const signal_key_t COMPARISON_RIGHT_SELECTED = "comparison_right_selected";
+
+        /// Emitted when model becomes active.
         using model_selected_t = core::com::signal<void (std::string, bool)>;
         static inline const signal_key_t MODEL_SELECTED = "model_selected";
 
@@ -137,10 +168,16 @@ private:
     struct image_card
     {
         QPointer<QFrame> widget;
-        QPointer<QCheckBox> image_visibility;
+        QPointer<QPushButton> image_visibility;
         sight::service::base::sptr thumbnail_service;
         sight::ui::container::widget::sptr thumbnail_container;
         std::string thumbnail_service_id;
+    };
+
+    struct comparison_item
+    {
+        std::string id;
+        bool is_model;
     };
 
     void update_image_widgets();
@@ -153,9 +190,23 @@ private:
     );
     void remove_card(const std::string& _id);
     void clear_cards();
+    void deactivate_comparison();
+    void show_side_by_side_comparison();
 
     sight::data::ptr<sight::data::series_set, sight::data::access::in> m_series_set {this, "series_set"};
     sight::data::ptr<sight::data::model_series, sight::data::access::in> m_model_series {this, "model_series", true};
+    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_comparison_left_image {
+        this, "comparison_left_image", true
+    };
+    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_comparison_right_image {
+        this, "comparison_right_image", true
+    };
+    sight::data::ptr<sight::data::model_series, sight::data::access::out> m_comparison_left_model {
+        this, "comparison_left_model", true
+    };
+    sight::data::ptr<sight::data::model_series, sight::data::access::out> m_comparison_right_model {
+        this, "comparison_right_model", true
+    };
 
     QPointer<QScrollArea> m_scroll_area;
     QPointer<QWidget> m_cards_container;
@@ -163,9 +214,10 @@ private:
     QPointer<QButtonGroup> m_image_selection_group;
 
     std::string m_selected_image_id;
+    std::vector<comparison_item> m_comparison_items;
+    bool m_comparison_active {false};
 
     std::unordered_map<std::string, series_state> m_series_states;
-
     std::unordered_map<std::string, image_card> m_image_cards;
 
     std::size_t m_thumbnail_width {128};

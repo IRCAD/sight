@@ -72,7 +72,7 @@ inline void open_image(ui::test::scenario& _ui)
         _ui,
         utest_data::dir() / "sight/image/inr/image.inr.gz",
         "Inr (.inr) (*.inr *.inr.gz)",
-        "top_toolbar_left/volume"
+        "main_scene_view >> top_toolbar_left/volume"
     );
 }
 
@@ -84,7 +84,7 @@ inline void open_mesh(ui::test::scenario& _ui)
         _ui,
         utest_data::dir() / "sight/mesh/vtk/sphere.vtk",
         "VTK Legacy Files(.vtk) (*.vtk)",
-        "top_toolbar_left/mesh"
+        "main_scene_view >> top_toolbar_left/mesh"
     );
 }
 
@@ -111,7 +111,7 @@ inline void open_mesh(ui::test::scenario& _ui)
 /// and the fonts of each platform: a capture of the main scene shows it alone, with the size it had alone before.
 inline void show_main_scene_alone(ui::test::scenario& _ui, QSize _alone)
 {
-    _ui.click("top_toolbar_view/Maximize");
+    _ui.click("main_scene_view >> top_toolbar_view/Maximize");
     _ui.expect(MAIN_SCENE).that<QWidget>("is alone", [_alone](const QWidget& _scene){return _scene.size() == _alone;});
 }
 

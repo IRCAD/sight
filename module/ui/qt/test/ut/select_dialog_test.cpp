@@ -35,7 +35,7 @@
 #include <algorithm>
 #include <memory>
 
-TEST_SUITE("sight::module::ui::qt::series::select_dialog")
+TEST_SUITE("sight::module::ui::qt::series::select_dialog_test")
 {
     TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "transfer_functions_are_owned_by_image_id")
     {

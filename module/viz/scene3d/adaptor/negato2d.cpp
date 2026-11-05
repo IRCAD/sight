@@ -79,8 +79,6 @@ void negato2d::configuring(const config_t& _config)
 
 void negato2d::change_slice_type(int _from, int _to)
 {
-    const auto image = m_image.lock();
-
     const auto to_axis   = static_cast<axis_t>(_to);
     const auto from_axis = static_cast<axis_t>(_from);
 
@@ -89,11 +87,19 @@ void negato2d::change_slice_type(int _from, int _to)
                                                           : plane_axis
                             == from_axis ? to_axis : plane_axis;
 
-    if(plane_axis != new_axis && m_planes[0].first != nullptr)
+    this->set_orientation(new_axis);
+}
+
+//------------------------------------------------------------------------------
+
+void negato2d::set_orientation(axis_t _axis)
+{
+    if(m_planes[0].second != _axis && m_planes[0].first != nullptr)
     {
-        m_planes[0].second = new_axis;
+        m_planes[0].second = _axis;
         this->render_service()->make_current();
 
+        const auto image   = m_image.lock();
         const auto spacing = sight::viz::scene3d::utils::get_ogre_spacing(*image);
         m_planes[0].first->update(m_planes[0].second, spacing, this->priority());
 
@@ -169,6 +175,7 @@ void negato2d::button_release_event(mouse_button /*_button*/, modifier /*_mods*/
 }
 
 //------------------------------------------------------------------------------
+
 void negato2d::set_visible(bool _visible)
 {
     if(m_negato_scene_node != nullptr)

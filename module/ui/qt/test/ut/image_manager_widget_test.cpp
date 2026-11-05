@@ -30,7 +30,6 @@
 #include <utest/wait.hpp>
 
 #include <QApplication>
-#include <QCheckBox>
 #include <QFrame>
 #include <QPushButton>
 
@@ -58,25 +57,25 @@ static QPointer<QFrame> find_card(const std::string& _id)
 
 //------------------------------------------------------------------------------
 
-static QPointer<QCheckBox> find_image_visibility(QFrame* _card)
+static QPointer<QPushButton> find_image_visibility(QFrame* _card)
 {
-    return sight::core::thread::get_default_worker()->post_task<QPointer<QCheckBox> >(
+    return sight::core::thread::get_default_worker()->post_task<QPointer<QPushButton> >(
         [_card]
     {
         if(_card == nullptr)
         {
-            return QPointer<QCheckBox>();
+            return QPointer<QPushButton>();
         }
 
-        for(auto* checkbox : _card->findChildren<QCheckBox*>())
+        for(auto* button : _card->findChildren<QPushButton*>())
         {
-            if(checkbox->property("sight_card_field").toString() == "image_visibility")
+            if(button->property("sight_card_field").toString() == "image_visibility")
             {
-                return QPointer<QCheckBox>(checkbox);
+                return QPointer<QPushButton>(button);
             }
         }
 
-        return QPointer<QCheckBox>();
+        return QPointer<QPushButton>();
     }).get();
 }
 
@@ -141,17 +140,17 @@ TEST_SUITE("sight::module::ui::qt::series::image_manager_widget")
             CHECK(!first_card.isNull());
             CHECK(!second_card.isNull());
 
-            const auto first_checkbox  = find_image_visibility(first_card.data());
-            const auto second_checkbox = find_image_visibility(second_card.data());
-            REQUIRE(!first_checkbox.isNull());
-            REQUIRE(!second_checkbox.isNull());
-            CHECK(first_checkbox->isChecked());
-            CHECK_FALSE(second_checkbox->isChecked());
+            const auto first_button  = find_image_visibility(first_card.data());
+            const auto second_button = find_image_visibility(second_card.data());
+            REQUIRE(!first_button.isNull());
+            REQUIRE(!second_button.isNull());
+            CHECK(first_button->isChecked());
+            CHECK_FALSE(second_button->isChecked());
 
             sight::core::thread::get_default_worker()->post_task<void>(
-                [second_checkbox]
+                [second_button]
             {
-                second_checkbox->setChecked(true);
+                second_button->setChecked(true);
                 qApp->processEvents();
             }).get();
             SIGHT_TEST_WAIT(second_selected.load());
@@ -159,43 +158,43 @@ TEST_SUITE("sight::module::ui::qt::series::image_manager_widget")
 
             first_reselected = false;
             sight::core::thread::get_default_worker()->post_task<void>(
-                [second_checkbox]
+                [second_button]
             {
-                second_checkbox->setChecked(false);
+                second_button->setChecked(false);
                 qApp->processEvents();
             }).get();
             SIGHT_TEST_WAIT(first_reselected.load());
             CHECK(first_reselected.load());
-            CHECK(first_checkbox->isChecked());
-            CHECK_FALSE(second_checkbox->isChecked());
+            CHECK(first_button->isChecked());
+            CHECK_FALSE(second_button->isChecked());
 
             first_reselected = false;
             sight::core::thread::get_default_worker()->post_task<void>(
-                [first_checkbox]
+                [first_button]
             {
-                first_checkbox->setChecked(false);
+                first_button->setChecked(false);
                 qApp->processEvents();
             }).get();
-            CHECK_FALSE(first_checkbox->isChecked());
-            CHECK_FALSE(second_checkbox->isChecked());
+            CHECK_FALSE(first_button->isChecked());
+            CHECK_FALSE(second_button->isChecked());
             CHECK_FALSE(first_reselected.load());
 
             sight::core::thread::get_default_worker()->post_task<void>(
-                [first_checkbox]
+                [first_button]
             {
-                first_checkbox->setChecked(true);
+                first_button->setChecked(true);
                 qApp->processEvents();
             }).get();
             SIGHT_TEST_WAIT(first_reselected.load());
-            CHECK(first_checkbox->isChecked());
-            CHECK_FALSE(second_checkbox->isChecked());
+            CHECK(first_button->isChecked());
+            CHECK_FALSE(second_button->isChecked());
 
             first_reselected = false;
             second_selected  = false;
             sight::core::thread::get_default_worker()->post_task<void>(
-                [second_checkbox]
+                [second_button]
             {
-                second_checkbox->setChecked(true);
+                second_button->setChecked(true);
             }).get();
             SIGHT_TEST_WAIT(second_selected.load());
 
@@ -215,7 +214,7 @@ TEST_SUITE("sight::module::ui::qt::series::image_manager_widget")
             REQUIRE(closed);
 
             SIGHT_TEST_WAIT(first_reselected.load());
-            CHECK(first_checkbox->isChecked());
+            CHECK(first_button->isChecked());
         });
     }
 

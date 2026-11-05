@@ -41,6 +41,7 @@ namespace interactor_3d = sight::viz::scene3d::interactor;
 
 negato2d_camera::negato2d_camera() noexcept
 {
+    new_signal<signals::slice_orientation_t>(signals::SLICE_ORIENTATION);
     new_slot(slots::RESET_CAMERA, &negato2d_camera::reset_camera, this);
     new_slot(slots::RESIZE_VIEWPORT, &negato2d_camera::resize_viewport, this);
     new_slot(slots::CHANGE_ORIENTATION, &negato2d_camera::change_orientation, this);
@@ -508,6 +509,7 @@ void negato2d_camera::reset_camera()
     }
 
     m_has_moved = false;
+    this->async_emit(signals::SLICE_ORIENTATION, image->get_id(), static_cast<int>(m_axis));
     this->request_render();
 }
 

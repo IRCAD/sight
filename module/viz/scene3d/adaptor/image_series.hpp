@@ -66,13 +66,14 @@ namespace sight::module::viz::scene3d::adaptor
  *
  * @section Slots Slots
  * - \b set_image_visibility(string, bool): changes the visibility of the image identified by the first argument.
- *   In `negato2d` mode, making an image visible hides the other images.
+ *   In `negato2d` mode or comparison mode, making an image visible hides the other images.
  * - \b set_group_visibility(string, bool): changes a fiducial group's visibility in volume children.
  * - \b update_clipping_box(): updates volume clipping boxes.
  * - \b reset_clipping_box(): resets every volume clipping matrix.
  * - \b update_slices_from_world(double, double, double): updates slices from a world point.
  * - \b set_slice_index(int, int, int): redraws after a slice index change.
  * - \b set_slice_type(int, int): redraws after an orientation change.
+ * - \b set_slice_orientation(string, int): aligns a 2D image plane with its camera.
  * - \b set_transparency(double): changes negato3d transparency.
  *
  * @section XML XML Configuration
@@ -121,6 +122,7 @@ namespace sight::module::viz::scene3d::adaptor
  *   The same object is bound to children created after series additions or service restarts.
  * - \b orientation (optional, axial/frontal/sagittal, default=axial): negato2d orientation.
  * - \b visible (optional, bool, default=true): global visibility combined with each image visibility.
+ * - \b comparison_mode (optional, bool, default=false): exclusive image visibility in volume and negato3d modes.
  * - \b volume_rendering.config.pre_integration, \b volume_rendering.config.ambient_occlusion,
  *   \b volume_rendering.config.color_bleeding, \b volume_rendering.config.shadows (optional, bool):
  *   volume rendering effects.
@@ -159,6 +161,7 @@ public:
         static inline const slot_key_t UPDATE_SLICES_FROM_WORLD = "update_slices_from_world";
         static inline const slot_key_t SET_SLICE_INDEX          = "set_slice_index";
         static inline const slot_key_t SET_SLICE_TYPE           = "set_slice_type";
+        static inline const slot_key_t SET_SLICE_ORIENTATION    = "set_slice_orientation";
         static inline const slot_key_t SET_TRANSPARENCY         = "set_transparency";
         static inline const slot_key_t FORWARD_PICKED_VOXEL     = "forward_picked_voxel";
         static inline const slot_key_t RESET_CLIPPING_BOX       = "reset_clipping_box";
@@ -199,6 +202,7 @@ private:
     void update_slices_from_world(double _x, double _y, double _z);
     void set_slice_index(int _axial_index, int _frontal_index, int _sagittal_index);
     void set_slice_type(int _from, int _to);
+    void set_slice_orientation(std::string _image_id, int _axis);
     void set_transparency(double _transparency);
     void forward_picked_voxel(std::string _text);
     template<typename ... Args>
@@ -209,6 +213,7 @@ private:
     representation_t m_representation {representation_t::volume};
     std::string m_orientation {"axial"};
     bool m_selection_initialized {false};
+    ptr_in<data::boolean> m_comparison_mode {this, "config.comparison_mode", false};
 
     std::unordered_map<std::string, sight::viz::scene3d::adaptor::sptr> m_landmarks;
     std::unordered_map<std::string, sight::viz::scene3d::adaptor::sptr> m_rulers;

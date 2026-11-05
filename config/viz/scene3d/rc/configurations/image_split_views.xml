@@ -2,6 +2,8 @@
     <id>sight::config::viz::scene3d::image_split_views</id>
     <parameters>
         <object uid="model_series" type="sight::data::model_series" deferred="true" />
+        <object uid="comparison_left_model" type="sight::data::model_series" deferred="true" />
+        <object uid="comparison_right_model" type="sight::data::model_series" deferred="true" />
         <object uid="image" type="sight::data::image_series" deferred="true" />
         <object uid="series_set" type="sight::data::series_set" />
         <object uid="volume_tf" type="sight::data::transfer_function" deferred="true" />
@@ -10,9 +12,17 @@
         <object uid="extruded_meshes_by_image" type="sight::data::map" optional="true" />
 
         <object uid="vr_visibility" type="sight::data::boolean" />
+        <object uid="vr_visibility_left" type="sight::data::boolean" />
+        <object uid="vr_visibility_right" type="sight::data::boolean" />
         <object uid="negato_visibility" type="sight::data::boolean" />
+        <object uid="negato_visibility_left" type="sight::data::boolean" />
+        <object uid="negato_visibility_right" type="sight::data::boolean" />
         <object uid="model_visibility" type="sight::data::boolean" />
+        <object uid="model_visibility_left" type="sight::data::boolean" />
+        <object uid="model_visibility_right" type="sight::data::boolean" />
         <object uid="axis_visibility" type="sight::data::boolean" />
+        <object uid="axis_visibility_left" type="sight::data::boolean" />
+        <object uid="axis_visibility_right" type="sight::data::boolean" />
         <object uid="volume_parameters" type="sight::data::map" />
         <object uid="negato_3d_transparency" type="sight::data::real" optional="true" value="0" />
         <object uid="flythrough_camera_distance" type="sight::data::real" />
@@ -32,6 +42,8 @@
         <channel name="mesh_activation" optional="true" />
         <channel name="volume_activation" optional="true" />
         <channel name="image_visibility" />
+        <channel name="comparison_left_visibility" optional="true" />
+        <channel name="comparison_right_visibility" optional="true" />
         <channel name="ruler_activation" />
         <channel name="ruler_deactivation" />
         <channel name="flythrough_path_activation" />
@@ -43,13 +55,23 @@
         <channel name="landmarks_edit_mode" />
         <channel name="landmarks_group_selected" />
         <channel name="flythrough_path_points_available" />
+        <channel name="three_view_comparison" optional="true" />
+        <channel name="volume_comparison" optional="true" />
         <channel name="remove_all_landmarks" />
         <channel name="remove_all_rulers" />
         <channel name="visibility_rulers" />
         <channel name="landmarks_edit_mode_changed" />
+        <channel name="toggle_comparison_split_view" />
+        <channel name="restore_normal_view" optional="true" />
+        <channel name="toggle_comparison_models_3d_view" />
     </parameters>
     <config>
         <object uid="fiducial_size" type="sight::data::real" value="3" />
+        <object uid="comparison_left_image" type="sight::data::image_series" deferred="true" />
+        <object uid="comparison_right_image" type="sight::data::image_series" deferred="true" />
+        <object uid="comparison_left_tf" type="sight::data::transfer_function" deferred="true" />
+        <object uid="comparison_right_tf" type="sight::data::transfer_function" deferred="true" />
+
         <!-- ******************************* UI declaration *********************************** -->
 
         <service uid="main_view" type="sight::module::ui::view">
@@ -58,12 +80,18 @@
                     <orientation value="vertical" />
                     <view proportion="0" />
                     <view proportion="0" />
+                    <view proportion="1" visible="false" />
+                    <view proportion="1" visible="false" />
+                    <view proportion="1" visible="false" />
                 </layout>
             </gui>
             <registry>
                 <parent wid="${WID_PARENT}" />
                 <view sid="top_scenes_view" />
                 <view sid="bottom_scenes_view" />
+                <view wid="comparison_split_container" />
+                <view wid="comparison_grid_container" />
+                <view wid="volume_comparison_container" />
             </registry>
         </service>
 
@@ -95,7 +123,98 @@
             </registry>
         </service>
 
+        <service uid="comparison_split_view" type="sight::module::ui::view">
+            <gui>
+                <layout type="sight::ui::layout::line" spacing="2">
+                    <orientation value="horizontal" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                </layout>
+            </gui>
+            <registry>
+                <parent wid="comparison_split_container" />
+                <view wid="comparison_left_view" />
+                <view wid="comparison_right_view" />
+            </registry>
+        </service>
+
+        <service uid="comparison_grid_view" type="sight::module::ui::view">
+            <gui>
+                <layout type="sight::ui::layout::line" spacing="2">
+                    <orientation value="vertical" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                </layout>
+            </gui>
+            <registry>
+                <parent wid="comparison_grid_container" />
+                <view sid="comparison_top_row_view" />
+                <view sid="comparison_bottom_row_view" />
+            </registry>
+        </service>
+
+        <service uid="volume_comparison_view" type="sight::module::ui::view">
+            <gui>
+                <layout type="sight::ui::layout::line" spacing="2">
+                    <orientation value="horizontal" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                </layout>
+            </gui>
+            <registry>
+                <parent wid="volume_comparison_container" />
+                <view wid="comparison_volume_left_view" />
+                <view wid="comparison_volume_right_view" />
+            </registry>
+        </service>
+
+        <service uid="comparison_top_row_view" type="sight::module::ui::view">
+            <gui>
+                <layout type="sight::ui::layout::line" spacing="2">
+                    <orientation value="horizontal" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                </layout>
+            </gui>
+            <registry>
+                <view wid="comparison_top_sagittal_view" />
+                <view wid="comparison_top_frontal_view" />
+                <view wid="comparison_top_axial_view" />
+            </registry>
+        </service>
+
+        <service uid="comparison_bottom_row_view" type="sight::module::ui::view">
+            <gui>
+                <layout type="sight::ui::layout::line" spacing="2">
+                    <orientation value="horizontal" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                    <view proportion="1" min_width="0" visible="true" />
+                </layout>
+            </gui>
+            <registry>
+                <view wid="comparison_bottom_sagittal_view" />
+                <view wid="comparison_bottom_frontal_view" />
+                <view wid="comparison_bottom_axial_view" />
+            </registry>
+        </service>
+
         <!-- ******************************* Begin 3D scene ******************************* -->
+
+        <service uid="comparison_left_image_selector" type="sight::module::ui::qt::series::select_dialog">
+            <inout key="series_set" uid="${series_set}" />
+            <inout key="transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <out key="image" uid="${comparison_left_image}" />
+            <out key="transfer_function" uid="${comparison_left_tf}" />
+        </service>
+
+        <service uid="comparison_right_image_selector" type="sight::module::ui::qt::series::select_dialog">
+            <inout key="series_set" uid="${series_set}" />
+            <inout key="transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <out key="image" uid="${comparison_right_image}" />
+            <out key="transfer_function" uid="${comparison_right_tf}" />
+        </service>
 
         <service uid="main_scene_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::volumeRendering" />
@@ -148,7 +267,143 @@
             <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
         </service>
 
+        <service uid="comparison_volume_left_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::volumeRendering" />
+            <object name="model_series" uid="${comparison_left_model}" optional="true" />
+            <object name="image" uid="${comparison_left_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="volume_tf" uid="${comparison_left_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="extruded_meshes" uid="${extruded_meshes}" />
+            <object name="extruded_meshes_by_image" uid="${extruded_meshes_by_image}" />
+            <object name="vr_visibility" uid="${vr_visibility_left}" />
+            <object name="negato_visibility" uid="${negato_visibility_left}" />
+            <object name="model_visibility" uid="${model_visibility_left}" />
+            <object name="axis_visibility" uid="${axis_visibility_left}" />
+            <object name="volume_parameters" uid="${volume_parameters}" />
+            <object name="negato_3d_transparency" uid="${negato_3d_transparency}" />
+            <object name="flythrough_camera_distance" uid="${flythrough_camera_distance}" />
+            <object name="flythrough_camera_speed" uid="${flythrough_camera_speed}" />
+            <object name="flythrough_camera_direction" uid="${flythrough_camera_direction}" />
+
+            <param name="WID_PARENT" value="comparison_volume_left_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="flythrough_path_group" value="${flythrough_path_group}" />
+            <param name="follow_view_axes" value="${follow_view_axes}" />
+            <param name="maximized" value="true" />
+            <param name="restored" value="false" />
+            <channel name="toggle_view_visibility" uid="toggle_split_left_volume_comparison_view" />
+            <channel name="box_widget_reset" uid="${box_widget_reset}" />
+            <channel name="shape_extruder_enable_tool" uid="${shape_extruder_enable_tool}" />
+            <channel name="shape_extruder_tool_disabled" uid="${shape_extruder_tool_disabled}" />
+            <channel name="shape_extruder_undo" uid="${shape_extruder_undo}" />
+            <channel name="shape_extruder_reset" uid="${shape_extruder_reset}" />
+            <channel name="world_coords_landmarks" uid="${world_coords_landmarks}" />
+            <channel name="mesh_activation" uid="${mesh_activation}" />
+            <channel name="volume_activation" uid="${volume_activation}" />
+            <channel name="image_visibility" uid="${comparison_left_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="remove_all_rulers" uid="${remove_all_rulers}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="toggle_comparison_models_3d_view" uid="${toggle_comparison_models_3d_view}" />
+        </service>
+
+        <service uid="comparison_volume_right_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::volumeRendering" />
+            <object name="model_series" uid="${comparison_right_model}" optional="true" />
+            <object name="image" uid="${comparison_right_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="volume_tf" uid="${comparison_right_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="extruded_meshes" uid="${extruded_meshes}" />
+            <object name="extruded_meshes_by_image" uid="${extruded_meshes_by_image}" />
+            <object name="vr_visibility" uid="${vr_visibility_right}" />
+            <object name="negato_visibility" uid="${negato_visibility_right}" />
+            <object name="model_visibility" uid="${model_visibility_right}" />
+            <object name="axis_visibility" uid="${axis_visibility_right}" />
+            <object name="volume_parameters" uid="${volume_parameters}" />
+            <object name="negato_3d_transparency" uid="${negato_3d_transparency}" />
+            <object name="flythrough_camera_distance" uid="${flythrough_camera_distance}" />
+            <object name="flythrough_camera_speed" uid="${flythrough_camera_speed}" />
+            <object name="flythrough_camera_direction" uid="${flythrough_camera_direction}" />
+
+            <param name="WID_PARENT" value="comparison_volume_right_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="flythrough_path_group" value="${flythrough_path_group}" />
+            <param name="follow_view_axes" value="${follow_view_axes}" />
+            <param name="maximized" value="true" />
+            <param name="restored" value="false" />
+            <channel name="toggle_view_visibility" uid="toggle_split_right_volume_comparison_view" />
+            <channel name="box_widget_reset" uid="${box_widget_reset}" />
+            <channel name="shape_extruder_enable_tool" uid="${shape_extruder_enable_tool}" />
+            <channel name="shape_extruder_tool_disabled" uid="${shape_extruder_tool_disabled}" />
+            <channel name="shape_extruder_undo" uid="${shape_extruder_undo}" />
+            <channel name="shape_extruder_reset" uid="${shape_extruder_reset}" />
+            <channel name="world_coords_landmarks" uid="${world_coords_landmarks}" />
+            <channel name="mesh_activation" uid="${mesh_activation}" />
+            <channel name="volume_activation" uid="${volume_activation}" />
+            <channel name="image_visibility" uid="${comparison_right_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="remove_all_rulers" uid="${remove_all_rulers}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="toggle_comparison_models_3d_view" uid="${toggle_comparison_models_3d_view}" />
+        </service>
+
         <!-- ************************************* 2D Negato views ************************************ -->
+
+        <service uid="comparison_left_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_left_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_left_view" />
+            <param name="comparison_mode" value="true" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="image_visibility" uid="${comparison_left_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="toggle_comparison_split_view" uid="toggle_comparison_split_view" />
+            <channel name="toggle_view_visibility" uid="toggle_split_left_comparison_view" />
+        </service>
+
+        <service uid="comparison_right_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_right_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_right_view" />
+            <param name="comparison_mode" value="true" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="image_visibility" uid="${comparison_right_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="toggle_comparison_split_view" uid="toggle_comparison_split_view" />
+            <channel name="toggle_view_visibility" uid="toggle_split_right_comparison_view" />
+        </service>
 
         <service uid="axial_negato_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
@@ -158,7 +413,6 @@
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
             <param name="WID_PARENT" value="axial_scene_view" />
-            <param name="slice_index" value="axial" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_axial_visibility" />
             <channel name="image_visibility" uid="${image_visibility}" />
@@ -216,6 +470,136 @@
             <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
         </service>
 
+        <service uid="comparison_top_axial_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_left_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_top_axial_view" />
+            <param name="comparison_mode" value="true" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_top_axial" />
+            <channel name="image_visibility" uid="${comparison_left_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+        </service>
+
+        <service uid="comparison_top_sagittal_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_left_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_top_sagittal_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="slice_index" value="sagittal" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_top_sagittal" />
+            <channel name="image_visibility" uid="${comparison_left_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+        </service>
+
+        <service uid="comparison_top_frontal_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_left_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_top_frontal_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="slice_index" value="frontal" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_top_frontal" />
+            <channel name="image_visibility" uid="${comparison_left_visibility}" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+        </service>
+
+        <service uid="comparison_bottom_sagittal_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_right_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_bottom_sagittal_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="slice_index" value="sagittal" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_sagittal" />
+            <channel name="image_visibility" uid="${comparison_right_visibility}" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+        </service>
+
+        <service uid="comparison_bottom_frontal_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_right_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_bottom_frontal_view" />
+            <param name="comparison_mode" value="true" />
+            <param name="slice_index" value="frontal" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_frontal" />
+            <channel name="image_visibility" uid="${comparison_right_visibility}" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+        </service>
+
+        <service uid="comparison_bottom_axial_cfg" type="sight::app::config_launcher">
+            <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="image" uid="${comparison_right_image}" optional="true" />
+            <object name="series_set" uid="${series_set}" />
+            <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
+            <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="WID_PARENT" value="comparison_bottom_axial_view" />
+            <param name="comparison_mode" value="true" />
+            <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_axial" />
+            <channel name="image_visibility" uid="${comparison_right_visibility}" />
+            <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
+            <channel name="ruler_activation" uid="${ruler_activation}" />
+            <channel name="ruler_deactivation" uid="${ruler_deactivation}" />
+            <channel name="landmarks_edit_mode" uid="${landmarks_edit_mode}" />
+            <channel name="landmarks_group_selected" uid="${landmarks_group_selected}" />
+            <channel name="remove_all_landmarks" uid="${remove_all_landmarks}" />
+            <channel name="landmarks_edit_mode_changed" uid="${landmarks_edit_mode_changed}" />
+            <channel name="visibility_rulers" uid="${visibility_rulers}" />
+        </service>
+
         <!-- ************************************* Actions ************************************ -->
 
         <service uid="main_scene_visibility_act" type="sight::module::ui::modify_layout">
@@ -251,15 +635,198 @@
             </config>
         </service>
 
+        <service uid="comparison_top_axial_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_top_sagittal_view" />
+                <toggle wid="comparison_top_frontal_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_top_sagittal_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_top_axial_view" />
+                <toggle wid="comparison_top_frontal_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_top_frontal_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_top_axial_view" />
+                <toggle wid="comparison_top_sagittal_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_bottom_axial_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_bottom_sagittal_view" />
+                <toggle wid="comparison_bottom_frontal_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_bottom_sagittal_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_bottom_axial_view" />
+                <toggle wid="comparison_bottom_frontal_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_bottom_frontal_visibility_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_bottom_axial_view" />
+                <toggle wid="comparison_bottom_sagittal_view" />
+            </config>
+        </service>
+
+        <service uid="side_by_side_comparison_act" type="sight::module::ui::modify_layout">
+            <config>
+                <hide sid="top_scenes_view" />
+                <hide sid="bottom_scenes_view" />
+                <show wid="comparison_split_container" />
+                <hide wid="comparison_grid_container" />
+                <hide wid="volume_comparison_container" />
+            </config>
+        </service>
+
+        <service uid="restore_normal_view_act" type="sight::module::ui::modify_layout">
+            <config>
+                <show sid="top_scenes_view" />
+                <show sid="bottom_scenes_view" />
+                <show wid="main_scene_view" />
+                <hide wid="comparison_split_container" />
+                <hide wid="comparison_grid_container" />
+                <hide wid="volume_comparison_container" />
+            </config>
+        </service>
+
+        <service uid="split_left_comparison_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_right_view" />
+            </config>
+        </service>
+
+        <service uid="split_right_comparison_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_left_view" />
+            </config>
+        </service>
+
+        <service uid="split_right_volume_comparison_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_volume_left_view" />
+            </config>
+        </service>
+
+        <service uid="split_left_volume_comparison_act" type="sight::module::ui::modify_layout">
+            <config>
+                <toggle wid="comparison_volume_right_view" />
+            </config>
+        </service>
+
+        <service uid="show_three_views_act" type="sight::module::ui::modify_layout">
+            <config>
+                <hide sid="top_scenes_view" />
+                <hide sid="bottom_scenes_view" />
+                <hide wid="main_scene_view" />
+                <hide wid="axial_scene_view" />
+                <hide wid="sagittal_scene_view" />
+                <hide wid="frontal_scene_view" />
+                <hide wid="comparison_split_container" />
+                <hide wid="volume_comparison_container" />
+                <show wid="comparison_grid_container" />
+            </config>
+        </service>
+
+        <service uid="volume_comparison_view_act" type="sight::module::ui::modify_layout">
+            <config>
+                <hide sid="top_scenes_view" />
+                <hide sid="bottom_scenes_view" />
+                <hide wid="main_scene_view" />
+                <hide wid="axial_scene_view" />
+                <hide wid="sagittal_scene_view" />
+                <hide wid="frontal_scene_view" />
+                <hide wid="comparison_split_container" />
+                <hide wid="comparison_grid_container" />
+                <show wid="volume_comparison_container" />
+            </config>
+        </service>
+
         <!-- ******************************* Connections ***************************************** -->
+
+        <connect channel="${comparison_left_visibility}">
+            <slot>comparison_left_image_selector/set_image_visibility</slot>
+        </connect>
+
+        <connect channel="${comparison_right_visibility}">
+            <slot>comparison_right_image_selector/set_image_visibility</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_top_axial">
+            <slot>comparison_top_axial_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_top_sagittal">
+            <slot>comparison_top_sagittal_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_top_frontal">
+            <slot>comparison_top_frontal_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_bottom_axial">
+            <slot>comparison_bottom_axial_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_bottom_sagittal">
+            <slot>comparison_bottom_sagittal_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_bottom_frontal">
+            <slot>comparison_bottom_frontal_visibility_act/update</slot>
+        </connect>
 
         <!-- Enlarge CT view by double-clicking it -->
         <connect channel="toggle_scene_3d_visibility">
             <slot>main_scene_visibility_act/update</slot>
         </connect>
 
+        <connect channel="${three_view_comparison}">
+            <slot>show_three_views_act/update</slot>
+        </connect>
+
+        <connect channel="${volume_comparison}">
+            <slot>volume_comparison_view_act/update</slot>
+        </connect>
+
         <connect channel="toggle_axial_visibility">
             <slot>axial_negato_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="${toggle_comparison_split_view}">
+            <slot>side_by_side_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="${restore_normal_view}">
+            <slot>restore_normal_view_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_split_left_comparison_view">
+            <slot>split_left_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_split_right_comparison_view">
+            <slot>split_right_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_split_left_volume_comparison_view">
+            <slot>split_left_volume_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_split_right_volume_comparison_view">
+            <slot>split_right_volume_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="toggle_comparison_models_3d_view">
+            <slot>volume_comparison_view_act/update</slot>
         </connect>
 
         <connect channel="toggle_sagittal_visibility">

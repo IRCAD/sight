@@ -87,7 +87,7 @@ SIGHT_GUI_TEST_CASE("landmarks_interaction")
     const auto spot = [](int _x, int _y){return at(0.5 + 0.215 * _x, 0.5 + 0.238 * _y);};
 
     open_image(ui);
-    ui.click("top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
     ui.set("parameter_toolbar_view/Annotation", true);
 
     for(int i = 0 ; i < 3 ; ++i)

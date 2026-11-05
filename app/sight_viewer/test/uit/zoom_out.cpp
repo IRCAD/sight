@@ -66,7 +66,11 @@ SIGHT_GUI_TEST_CASE("zoom_out")
 {
     ui.expect_image_changes(MAIN_SCENE, [&]{open_mesh(ui);});
     ui.expect_image_changes(MAIN_SCENE, [&]{ui.wheel(MAIN_SCENE, -7);});
-    const auto snapshot = ui.save_png("top_toolbar_view/Snapshot", ui.output_directory() / "snapshot.png", 60s);
+    const auto snapshot = ui.save_png(
+        "main_scene_view >> top_toolbar_view/Snapshot",
+        ui.output_directory() / "snapshot.png",
+        60s
+    );
 
     ui.expect_image(MAIN_SCENE, reference("zoom_out"));
     expect_snapshot(snapshot, reference("zoom_out_snapshot"), ui.output_directory());

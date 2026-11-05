@@ -133,6 +133,9 @@ public:
      */
     void set_visible(bool _visible) final;
 
+    /// Aligns the plane with the axis of its view.
+    void set_orientation(axis_t _axis);
+
 protected:
 
     /// Configures the service.

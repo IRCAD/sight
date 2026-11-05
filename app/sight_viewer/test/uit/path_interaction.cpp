@@ -40,7 +40,7 @@ namespace
 
 using pose_t = std::array<double, 16>;
 
-constexpr std::string_view CAMERA  = "global_camera";
+constexpr std::string_view CAMERA  = "main_scene_view >> global_camera";
 constexpr std::string_view TOOLBAR = "fly_through_camera_toolbar/";
 
 } // namespace
@@ -111,7 +111,7 @@ SIGHT_GUI_TEST_CASE("path_interaction")
                              };
 
     open_image(ui);
-    ui.click("top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
 
     ui.set("parameter_toolbar_view/Fly through camera", true);
     ui.set(fly("Draw path"), true);

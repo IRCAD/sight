@@ -62,6 +62,10 @@
             <object uid="series_set" type="sight::data::series_set" />
             <object uid="model_series" type="sight::data::model_series" deferred="true" />
             <object uid="display_models" type="sight::data::model_series" deferred="true" />
+            <object uid="comparison_left_image" type="sight::data::image_series" deferred="true" />
+            <object uid="comparison_right_image" type="sight::data::image_series" deferred="true" />
+            <object uid="comparison_left_model" type="sight::data::model_series" deferred="true" />
+            <object uid="comparison_right_model" type="sight::data::model_series" deferred="true" />
             <object uid="pacs_series_set" type="sight::data::series_set" />
             <object uid="image" type="sight::data::image_series" deferred="true" />
             <object uid="extruded_meshes" type="sight::data::model_series" />
@@ -70,9 +74,17 @@
             <object uid="volume_tf" type="sight::data::transfer_function" deferred="true" />
             <object uid="image_transfer_functions" type="sight::data::map" />
             <object uid="vr_visibility" type="sight::data::boolean" value="false" />
+            <object uid="vr_visibility_left" type="sight::data::boolean" value="false" />
+            <object uid="vr_visibility_right" type="sight::data::boolean" value="false" />
             <object uid="negato_visibility" type="sight::data::boolean" value="false" />
+            <object uid="negato_visibility_left" type="sight::data::boolean" value="false" />
+            <object uid="negato_visibility_right" type="sight::data::boolean" value="false" />
             <object uid="model_visibility" type="sight::data::boolean" value="true" />
+            <object uid="model_visibility_left" type="sight::data::boolean" value="true" />
+            <object uid="model_visibility_right" type="sight::data::boolean" value="true" />
             <object uid="axis_visibility" type="sight::data::boolean" value="false" />
+            <object uid="axis_visibility_left" type="sight::data::boolean" value="false" />
+            <object uid="axis_visibility_right" type="sight::data::boolean" value="false" />
             <object uid="flythrough_camera_distance" type="sight::data::real" value="0" />
             <object uid="flythrough_camera_speed" type="sight::data::integer" value="10" />
             <object uid="flythrough_camera_direction" type="sight::data::integer" value="1" />
@@ -339,13 +351,15 @@
 
             <service uid="comparison_parameter_view" type="sight::module::ui::view">
                 <gui>
-                    <layout type="sight::ui::layout::line">
+                    <layout type="sight::ui::layout::line" spacing="0">
                         <orientation value="vertical" />
+                        <view proportion="0" QSSClass="view_background" />
                         <view proportion="0" QSSClass="view_background" />
                         <spacer />
                     </layout>
                 </gui>
                 <registry>
+                    <view sid="comparison_side_by_side_tools_container" />
                     <view sid="tf_parameter_view" />
                 </registry>
             </service>
@@ -359,6 +373,18 @@
                 </gui>
                 <registry>
                     <view sid="fly_through_camera_tools_container" />
+                </registry>
+            </service>
+
+            <service uid="comparison_side_by_side_tools_container" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" caption="comparison side by side" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="comparison_side_by_side_2D_container" />
                 </registry>
             </service>
 
@@ -386,6 +412,18 @@
                 </gui>
                 <registry>
                     <toolbar sid="fly_through_camera_toolbar" />
+                </registry>
+            </service>
+
+            <service uid="comparison_side_by_side_2D_container" type="sight::module::ui::view">
+                <gui>
+                    <toolbar align="top" />
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <toolbar sid="comparison_side_by_side_2D_toolbar" />
                 </registry>
             </service>
 
@@ -421,6 +459,24 @@
                 </registry>
             </service>
 
+            <service uid="comparison_side_by_side_2D_toolbar" type="sight::module::ui::toolbar">
+                <gui>
+                    <layout>
+                        <menu_item name="Axi/Sag/Fro" style="check" />
+                        <spacer />
+                        <menu_item name="3D" style="check" />
+                        <spacer />
+                        <menu_item name="2D" style="check" />
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="axial_sagittal_frontal_act" />
+                    <menu_item sid="3D_act" />
+                    <menu_item sid="2D_act" />
+                </registry>
+            </service>
+
             <service uid="fly_through_camera_speed_toolbar" type="sight::module::ui::toolbar">
                 <gui>
                     <layout>
@@ -444,7 +500,6 @@
                 <gui>
                     <layout type="sight::ui::layout::line">
                         <orientation value="vertical" />
-                        <view proportion="0" />
                         <view proportion="0" />
                         <spacer />
                     </layout>
@@ -504,6 +559,19 @@
 
             <service uid="open_folder_act" type="sight::module::ui::action" />
             <service uid="open_files_act" type="sight::module::ui::action" />
+
+            <!--comparison options-->
+            <service uid="axial_sagittal_frontal_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+
+            <service uid="3D_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+
+            <service uid="2D_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
 
             <!-- Read a series -->
             <service uid="open_folder_srv" type="sight::module::ui::io::selector">
@@ -683,6 +751,10 @@
             <service uid="image_split_views_cfg" type="sight::app::config_launcher">
                 <config id="sight::config::viz::scene3d::image_split_views" />
                 <object name="model_series" uid="display_models" optional="true" />
+                <object name="comparison_left_image" uid="comparison_left_image" optional="true" />
+                <object name="comparison_right_image" uid="comparison_right_image" optional="true" />
+                <object name="comparison_left_model" uid="comparison_left_model" optional="true" />
+                <object name="comparison_right_model" uid="comparison_right_model" optional="true" />
                 <object name="image" uid="image" optional="true" />
                 <object name="series_set" uid="series_set" />
                 <object name="volume_tf" uid="volume_tf" optional="true" />
@@ -690,9 +762,17 @@
                 <object name="extruded_meshes" uid="extruded_meshes" />
                 <object name="extruded_meshes_by_image" uid="extruded_meshes_by_image" />
                 <object name="vr_visibility" uid="${vr_visibility}" />
+                <object name="vr_visibility_left" uid="${vr_visibility_left}" />
+                <object name="vr_visibility_right" uid="${vr_visibility_right}" />
                 <object name="negato_visibility" uid="${negato_visibility}" />
+                <object name="negato_visibility_left" uid="${negato_visibility_left}" />
+                <object name="negato_visibility_right" uid="${negato_visibility_right}" />
                 <object name="model_visibility" uid="${model_visibility}" />
+                <object name="model_visibility_left" uid="${model_visibility_left}" />
+                <object name="model_visibility_right" uid="${model_visibility_right}" />
                 <object name="axis_visibility" uid="${axis_visibility}" />
+                <object name="axis_visibility_left" uid="${axis_visibility_left}" />
+                <object name="axis_visibility_right" uid="${axis_visibility_right}" />
                 <object name="volume_parameters" uid="${volume_parameters}" />
                 <object name="negato_3d_transparency" uid="${negato_3d_transparency}" />
                 <object name="flythrough_camera_distance" uid="flythrough_camera_distance" />
@@ -725,6 +805,13 @@
                 <channel name="remove_all_rulers" uid="remove_all_rulers" />
                 <channel name="visibility_rulers" uid="visibility_rulers" />
                 <channel name="landmarks_edit_mode_changed" uid="landmarks_edit_mode_changed" />
+                <channel name="toggle_comparison_split_view" uid="toggle_2d_split_view" />
+                <channel name="toggle_comparison_models_3d_view" uid="toggle_comparison_models_3d_view" />
+                <channel name="restore_normal_view" uid="restore_normal_view" />
+                <channel name="three_view_comparison" uid="three_view_comparison" />
+                <channel name="volume_comparison" uid="volume_comparison" />
+                <channel name="comparison_left_visibility" uid="comparison_left_visibility" />
+                <channel name="comparison_right_visibility" uid="comparison_right_visibility" />
             </service>
 
             <!-- TF manager -->
@@ -757,6 +844,10 @@
             <service uid="image_manager_widget_srv" type="sight::module::ui::qt::series::image_manager_widget">
                 <in key="series_set" uid="series_set" />
                 <in key="model_series" uid="model_series" />
+                <out key="comparison_left_image" uid="comparison_left_image" />
+                <out key="comparison_right_image" uid="comparison_right_image" />
+                <out key="comparison_left_model" uid="comparison_left_model" />
+                <out key="comparison_right_model" uid="comparison_right_model" />
                 <config thumbnail_width="130" thumbnail_height="96" thumbnail_color="#00000000" />
             </service>
 
@@ -992,6 +1083,15 @@
                 <signal>interaction_mode_act/is_checked</signal>
             </connect>
 
+            <connect channel="three_view_comparison">
+                <signal>axial_sagittal_frontal_act/clicked</signal>
+            </connect>
+
+            <connect channel="volume_comparison">
+                <signal>3D_act/clicked</signal>
+                <signal>image_manager_widget_srv/comparison_side_by_side_model_series_validated</signal>
+            </connect>
+
             <connect>
                 <signal>clear_path_act/clicked</signal>
                 <slot>interaction_mode_act/uncheck</slot>
@@ -1084,6 +1184,55 @@
                 <slot>draw_path_act/uncheck</slot>
             </connect>
 
+            <connect>
+                <signal>2D_act/updated</signal>
+                <slot>3D_act/uncheck</slot>
+                <slot>axial_sagittal_frontal_act/uncheck</slot>
+                <slot>2D_act/check</slot>
+            </connect>
+
+            <connect>
+                <signal>3D_act/updated</signal>
+                <slot>2D_act/uncheck</slot>
+                <slot>axial_sagittal_frontal_act/uncheck</slot>
+                <slot>3D_act/check</slot>
+            </connect>
+
+            <connect>
+                <signal>axial_sagittal_frontal_act/updated</signal>
+                <slot>2D_act/uncheck</slot>
+                <slot>3D_act/uncheck</slot>
+                <slot>axial_sagittal_frontal_act/check</slot>
+            </connect>
+
+            <connect channel="toggle_2d_split_view">
+                <signal>2D_act/clicked</signal>
+                <signal>image_manager_widget_srv/comparison_requested</signal>
+                <slot>2D_act/check</slot>
+            </connect>
+
+            <connect channel="toggle_comparison_models_3d_view">
+                <signal>image_manager_widget_srv/comparison_side_by_side_model_series_validated</signal>
+            </connect>
+
+            <connect channel="restore_normal_view">
+                <signal>image_manager_widget_srv/comparison_deactivated</signal>
+                <slot>2D_act/disable</slot>
+                <slot>2D_act/uncheck</slot>
+                <slot>3D_act/disable</slot>
+                <slot>3D_act/uncheck</slot>
+                <slot>axial_sagittal_frontal_act/disable</slot>
+                <slot>axial_sagittal_frontal_act/uncheck</slot>
+            </connect>
+
+            <connect channel="comparison_left_visibility">
+                <signal>image_manager_widget_srv/comparison_left_selected</signal>
+            </connect>
+
+            <connect channel="comparison_right_visibility">
+                <signal>image_manager_widget_srv/comparison_right_selected</signal>
+            </connect>
+
             <!-- Manage landmarks -->
 
             <connect channel="world_coords_landmarks">
@@ -1123,6 +1272,22 @@
 
             <connect channel="flythrough_path_mode_changed">
                 <slot>draw_path_act/set_checked</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/comparison_side_by_side_validated</signal>
+                <slot>2D_act/enable</slot>
+                <slot>3D_act/enable</slot>
+                <slot>axial_sagittal_frontal_act/enable</slot>
+                <slot>comparison_manager_act/update</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/comparison_side_by_side_model_series_validated</signal>
+                <slot>2D_act/disable</slot>
+                <slot>3D_act/disable</slot>
+                <slot>axial_sagittal_frontal_act/disable</slot>
+                <slot>comparison_manager_act/update</slot>
             </connect>
 
             <update uid="data_manager_act" />

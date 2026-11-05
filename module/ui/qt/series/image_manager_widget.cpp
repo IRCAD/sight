@@ -25,14 +25,13 @@
 
 #include <data/image_series.hpp>
 #include <data/reconstruction.hpp>
-
 #include <service/op.hpp>
 
 #include <ui/__/registry.hpp>
 #include <ui/qt/container/widget.hpp>
+#include <ui/qt/namer.hpp>
 
 #include <QButtonGroup>
-#include <QCheckBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -45,6 +44,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 #include <unordered_set>
 #include <utility>
 
@@ -60,9 +60,17 @@ image_manager_widget::image_manager_widget()
     new_signal<signals::image_selected_t>(signals::IMAGE_SELECTED);
     new_signal<signals::model_selected_t>(signals::MODEL_SELECTED);
     new_signal<signals::image_visibility_changed_t>(signals::IMAGE_VISIBILITY_CHANGED);
+    new_signal<signals::comparison_side_by_side_validated_t>(signals::COMPARISON_SIDE_BY_SIDE_VALIDATED);
+    new_signal<signals::comparison_side_by_side_model_series_validated_t>(
+        signals::COMPARISON_SIDE_BY_SIDE_MODEL_SERIES_VALIDATED
+    );
+    new_signal<signals::comparison_requested_t>(signals::COMPARISON_REQUESTED);
+    new_signal<signals::comparison_deactivated_t>(signals::COMPARISON_DEACTIVATED);
+    new_signal<signals::comparison_image_visibility_t>(signals::COMPARISON_LEFT_SELECTED);
+    new_signal<signals::comparison_image_visibility_t>(signals::COMPARISON_RIGHT_SELECTED);
 }
 
-//-------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
 
 void image_manager_widget::configuring()
 {
@@ -380,6 +388,8 @@ void image_manager_widget::add_card(
     card.widget = card_widget;
 
     QVBoxLayout* details_layout = nullptr;
+    QPushButton* visibility     = nullptr;
+    auto path                   = core::runtime::get_module_resource_path("sight::module::ui::icons");
 
     if(_image_series || _model_series)
     {
@@ -408,6 +418,67 @@ void image_manager_widget::add_card(
         card.thumbnail_container = thumbnail_container;
         sight::ui::registry::register_sid_container(card.thumbnail_service_id, card.thumbnail_container);
 
+        auto* comparison = new QPushButton(card_widget);
+        comparison->setIcon(QIcon(QString::fromStdString((path / "comparison.svg").string())));
+        comparison->setIconSize(QSize(24, 24));
+        const bool is_model = static_cast<bool>(_model_series);
+        sight::ui::qt::name_part(*comparison, is_model ? "model_comparison" : "image_comparison");
+        comparison->setToolTip(
+            is_model ? QString("Compare this mesh in the 3D scene.")
+                     : QString("Compare this image with others.")
+        );
+        comparison->setCheckable(true);
+        comparison->setChecked(
+            std::ranges::any_of(
+                m_comparison_items,
+                [&_id, is_model](const comparison_item& _item)
+            {
+                return _item.id == _id && _item.is_model == is_model;
+            })
+        );
+        controls_layout->addWidget(comparison, 0, Qt::AlignVCenter);
+
+        visibility = new QPushButton(card_widget);
+        visibility->setIcon(QIcon(QString::fromStdString((path / "show.svg").string())));
+        visibility->setIconSize(QSize(24, 24));
+        visibility->setCheckable(true);
+        controls_layout->addWidget(visibility, 0, Qt::AlignVCenter);
+
+        QObject::connect(
+            comparison,
+            &QPushButton::toggled,
+            this,
+            [this, comparison, _id, is_model](bool _checked)
+            {
+                if(_checked)
+                {
+                    if(m_comparison_items.size() >= 2)
+                    {
+                        const QSignalBlocker blocker(comparison);
+                        comparison->setChecked(false);
+                        SIGHT_WARN("You can only compare up to 2 items at a time.");
+                        return;
+                    }
+
+                    comparison_item item {.id = _id, .is_model = is_model};
+                    m_comparison_items.push_back(std::move(item));
+                }
+                else
+                {
+                    this->deactivate_comparison();
+                    std::erase_if(
+                        m_comparison_items,
+                        [&_id, is_model](const comparison_item& _item)
+                    {
+                        return _item.id == _id && _item.is_model == is_model;
+                    });
+                }
+
+                if(m_comparison_items.size() == 2)
+                {
+                    this->show_side_by_side_comparison();
+                }
+            });
         try
         {
             card.thumbnail_service = sight::service::add(
@@ -458,17 +529,15 @@ void image_manager_widget::add_card(
 
     if(_image_series)
     {
-        auto* visibility = new QCheckBox(card_widget);
         visibility->setProperty("sight_card_field", QStringLiteral("image_visibility"));
         card.image_visibility = visibility;
         visibility->setChecked(m_selected_image_id == _id);
         visibility->setToolTip(QString("Display this image in the scenes."));
         m_image_selection_group->addButton(visibility);
-        controls_layout->addWidget(visibility, 0, Qt::AlignVCenter);
 
         QObject::connect(
             visibility,
-            &QCheckBox::toggled,
+            &QPushButton::toggled,
             this,
             [this, _id](bool _visible)
             {
@@ -509,7 +578,7 @@ void image_manager_widget::add_card(
 
     if(_model_series)
     {
-        auto* visibility = new QCheckBox(card_widget);
+        visibility->setProperty("sight_card_field", QStringLiteral("model_visibility"));
         visibility->setToolTip(QString("Display this mesh in the scene."));
 
         const auto& reconstructions = _model_series->get_reconstruction_db();
@@ -519,13 +588,13 @@ void image_manager_widget::add_card(
             {
                 return _reconstruction && _reconstruction->get_id() == _id;
             });
+        visibility->setCheckable(true);
         visibility->setChecked(
             reconstruction != reconstructions.cend() && (*reconstruction)->get_is_visible()
         );
-        controls_layout->addWidget(visibility, 0, Qt::AlignVCenter);
         QObject::connect(
             visibility,
-            &QCheckBox::toggled,
+            &QPushButton::toggled,
             this,
             [this, _id](bool _visible)
             {
@@ -685,6 +754,19 @@ void image_manager_widget::add_card(
 
 void image_manager_widget::remove_card(const std::string& _id)
 {
+    const bool is_comparison_item = std::ranges::any_of(
+        m_comparison_items,
+        [&_id](const comparison_item& _item)
+        {
+            return _item.id == _id;
+        });
+
+    if(is_comparison_item)
+    {
+        this->deactivate_comparison();
+        std::erase_if(m_comparison_items, [&_id](const comparison_item& _item){return _item.id == _id;});
+    }
+
     auto node = m_image_cards.extract(_id);
     if(node.empty())
     {
@@ -715,12 +797,194 @@ void image_manager_widget::remove_card(const std::string& _id)
 
 //------------------------------------------------------------------------------
 
+void image_manager_widget::deactivate_comparison()
+{
+    if(m_comparison_active)
+    {
+        for(const auto& item : m_comparison_items)
+        {
+            if(item.is_model)
+            {
+                continue;
+            }
+
+            this->async_emit(
+                &item
+                == &m_comparison_items.front() ? signals::COMPARISON_LEFT_SELECTED : signals::COMPARISON_RIGHT_SELECTED,
+                item.id,
+                false
+            );
+        }
+
+        m_comparison_active = false;
+        this->async_emit(signals::COMPARISON_DEACTIVATED);
+    }
+
+    m_comparison_left_image.reset();
+    m_comparison_right_image.reset();
+    m_comparison_left_model.reset();
+    m_comparison_right_model.reset();
+}
+
+//------------------------------------------------------------------------------
+
+void image_manager_widget::show_side_by_side_comparison()
+{
+    if(m_comparison_items.size() != 2)
+    {
+        SIGHT_WARN("Select two items before displaying a comparison.");
+        return;
+    }
+
+    const auto series = m_series_set.const_lock();
+    if(!series)
+    {
+        return;
+    }
+
+    const auto find_reconstruction = [](const data::model_series& _model,
+                                        const std::string& _id) -> data::reconstruction::sptr
+                                     {
+                                         for(const auto& reconstruction : _model.get_reconstruction_db())
+                                         {
+                                             if(reconstruction && reconstruction->get_id() == _id)
+                                             {
+                                                 return reconstruction;
+                                             }
+                                         }
+
+                                         return nullptr;
+                                     };
+    const auto input_model_series = m_model_series.lock();
+    std::vector<data::image_series::sptr> comparison_images(2);
+    std::vector<data::model_series::sptr> comparison_models(2);
+    for(std::size_t i = 0 ; i < m_comparison_items.size() ; ++i)
+    {
+        const auto& selected_item = m_comparison_items[i];
+        if(selected_item.is_model)
+        {
+            data::reconstruction::sptr selected_reconstruction;
+            for(const auto& series_item : *series)
+            {
+                const auto model = std::dynamic_pointer_cast<data::model_series>(series_item);
+                if(model)
+                {
+                    selected_reconstruction = find_reconstruction(*model, selected_item.id);
+                    if(selected_reconstruction)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if(!selected_reconstruction && input_model_series)
+            {
+                selected_reconstruction = find_reconstruction(*input_model_series, selected_item.id);
+            }
+
+            if(!selected_reconstruction)
+            {
+                SIGHT_WARN("The 3D comparison selection no longer contains the selected mesh.");
+                return;
+            }
+
+            auto comparison_reconstruction = std::make_shared<data::reconstruction>();
+            comparison_reconstruction->set_mesh(selected_reconstruction->get_mesh());
+            comparison_reconstruction->set_material(selected_reconstruction->get_material());
+            comparison_reconstruction->set_organ_name(selected_reconstruction->get_organ_name());
+            comparison_reconstruction->set_structure_type(selected_reconstruction->get_structure_type());
+            if(const auto label = selected_reconstruction->get_label())
+            {
+                comparison_reconstruction->set_label(*label);
+            }
+
+            comparison_reconstruction->set_is_visible(true);
+            comparison_models[i] = std::make_shared<data::model_series>();
+            comparison_models[i]->set_reconstruction_db({comparison_reconstruction});
+        }
+        else
+        {
+            for(const auto& series_item : *series)
+            {
+                auto image = std::dynamic_pointer_cast<data::image_series>(series_item);
+                if(image && image->get_id() == selected_item.id)
+                {
+                    comparison_images[i] = std::move(image);
+                    break;
+                }
+            }
+
+            if(!comparison_images[i])
+            {
+                SIGHT_WARN("The 3D comparison selection no longer contains the selected image.");
+                return;
+            }
+        }
+    }
+
+    const bool contains_model = std::ranges::any_of(
+        m_comparison_items,
+        [](const comparison_item& _item)
+        {
+            return _item.is_model;
+        });
+    if(contains_model)
+    {
+        m_comparison_left_image  = comparison_images[0];
+        m_comparison_right_image = comparison_images[1];
+        m_comparison_left_model  = comparison_models[0];
+        m_comparison_right_model = comparison_models[1];
+
+        for(std::size_t i = 0 ; i < m_comparison_items.size() ; ++i)
+        {
+            const auto signal = i == 0 ? signals::COMPARISON_LEFT_SELECTED : signals::COMPARISON_RIGHT_SELECTED;
+            const auto& item  = m_comparison_items[i];
+            if(item.is_model)
+            {
+                for(const auto& series_item : *series)
+                {
+                    if(const auto image = std::dynamic_pointer_cast<data::image_series>(series_item); image)
+                    {
+                        this->async_emit(signal, image->get_id(), false);
+                    }
+                }
+            }
+            else
+            {
+                this->async_emit(signal, item.id, true);
+            }
+        }
+
+        m_comparison_active = true;
+        this->async_emit(signals::COMPARISON_SIDE_BY_SIDE_MODEL_SERIES_VALIDATED);
+        return;
+    }
+
+    this->async_emit(signals::COMPARISON_SIDE_BY_SIDE_VALIDATED);
+    if(!m_comparison_active)
+    {
+        m_comparison_active = true;
+        this->async_emit(signals::COMPARISON_REQUESTED);
+    }
+
+    this->async_emit(signals::COMPARISON_LEFT_SELECTED, m_comparison_items[0].id, true);
+    this->async_emit(signals::COMPARISON_RIGHT_SELECTED, m_comparison_items[1].id, true);
+}
+
+//------------------------------------------------------------------------------
+
 void image_manager_widget::clear_cards()
 {
     while(!m_image_cards.empty())
     {
         this->remove_card(m_image_cards.begin()->first);
     }
+
+    m_comparison_items.clear();
+    m_comparison_left_image.reset();
+    m_comparison_right_image.reset();
+    m_comparison_left_model.reset();
+    m_comparison_right_model.reset();
 }
 
 //------------------------------------------------------------------------------

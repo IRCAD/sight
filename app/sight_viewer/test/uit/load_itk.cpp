@@ -33,7 +33,12 @@ SIGHT_GUI_TEST_CASE("load_itk")
     // Loading adds slice controls and resizes the scene, so only the volume is a same-size change. Each capture of the
     // volume renders it on the GUI thread: with Mesa in a loaded Debug run, the stable frames take tens of seconds.
     open_image(ui);
-    ui.expect_image_changes(MAIN_SCENE, [&]{ui.click("top_toolbar_left/volume");}, {}, std::chrono::seconds(180));
+    ui.expect_image_changes(
+        MAIN_SCENE,
+        [&]{ui.click("main_scene_view >> top_toolbar_left/volume");},
+        {},
+        std::chrono::seconds(180)
+    );
     ui.expect_image(MAIN_SCENE, reference("load_itk"));
 }
 

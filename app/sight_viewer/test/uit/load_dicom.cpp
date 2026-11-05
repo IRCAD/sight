@@ -62,9 +62,9 @@ SIGHT_GUI_TEST_CASE("load_dicom")
 
     ui.click("data_tools_row_1/Load DICOM Folders");
     ui.choose_folder(single_image.path());
-    ui.expect("top_toolbar_left/volume").within(180s).enabled();
+    ui.expect("main_scene_view >> top_toolbar_left/volume").within(180s).enabled();
 
-    ui.click("top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
     // The two other negatos of a single slice are seen edge on.
     ui.expect_image(MAIN_SCENE, reference("load_dicom"), edge_on_negatos());
 }

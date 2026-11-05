@@ -12,13 +12,14 @@
         <param name="classification" default="post" />
         <param name="filtering" default="linear" />
         <param name="enable_slice_type" default="true" />
+        <param name="comparison_mode" default="false" />
 
         <channel name="world_coords_landmarks" optional="true" />
         <channel name="toggle_view_visibility" optional="true" />
         <channel name="image_visibility" />
         <channel name="ruler_activation" optional="true" />
         <channel name="ruler_deactivation" optional="true" />
-        <channel name="flythrough_path_activation" />
+        <channel name="flythrough_path_activation" optional="true" />
         <channel name="landmarks_edit_mode" optional="true" />
         <channel name="landmarks_group_selected" optional="true" />
         <channel name="remove_all_landmarks" optional="true" />
@@ -107,14 +108,14 @@
             </scene>
         </service>
 
-        <service uid="image_series_adp" type="sight::module::viz::scene3d::adaptor::image_series" auto_connect="true">
+        <service uid="image_series_adp" type="sight::module::viz::scene3d::adaptor::image_series">
             <data series="${series_set}" />
             <data tf="${transfer_function}" />
             <data transfer_functions="${image_transfer_functions}" />
-            <config representation="negato2d" orientation="${slice_index}" filtering="${filtering}" classification="${classification}" />
+            <config representation="negato2d" orientation="${slice_index}" filtering="${filtering}" classification="${classification}" comparison_mode="${comparison_mode}" />
         </service>
 
-        <service uid="ruler_fiducial_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::ruler" auto_connect="true">
+        <service uid="ruler_fiducial_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::ruler">
             <data image="${image}" />
             <config font_size="16" query_flags="0x40000000" orientation="${slice_index}" radius="${fiducial_size}" />
         </service>
@@ -128,7 +129,7 @@
             <config queryMask="0x40000000" />
         </service>
 
-        <service uid="landmarks_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::point" auto_connect="true">
+        <service uid="landmarks_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::point">
             <data imageSeries="${image}" />
             <config label="false" orientation="${slice_index}" priority="4" initialGroup="Group_0" initialSize="10.0" modify="group" />
         </service>
@@ -164,6 +165,11 @@
             <slot>image_series_adp/set_image_visibility</slot>
             <slot>landmarks_adp/set_image_visibility</slot>
             <slot>ruler_fiducial_adp/set_image_visibility</slot>
+        </connect>
+
+        <connect>
+            <signal>negato_camera_adp/slice_orientation</signal>
+            <slot>image_series_adp/set_slice_orientation</slot>
         </connect>
 
         <!-- distance channels -->

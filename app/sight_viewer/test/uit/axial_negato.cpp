@@ -32,8 +32,8 @@ SIGHT_GUI_TEST_CASE("axial_negato")
 
     open_image(ui);
     const auto alone = ui.read(MAIN_SCENE, &QWidget::size);
-    ui.click("top_toolbar_left/volume");
-    ui.click("top_toolbar_view/Restore");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_view/Restore");
     ui.expect(label).text("67 / 133");
 
     reset_negatos(ui);
@@ -43,7 +43,7 @@ SIGHT_GUI_TEST_CASE("axial_negato")
     ui.expect(label).text("133 / 133");
     show_main_scene_alone(ui, alone);
     ui.expect_image(MAIN_SCENE, reference("axial_negato"));
-    ui.click("top_toolbar_view/Restore");
+    ui.click("main_scene_view >> top_toolbar_view/Restore");
 
     // The label also tells the position, in millimetres.
     ui.click(negato("axial_scene_view", "label/toggle"));

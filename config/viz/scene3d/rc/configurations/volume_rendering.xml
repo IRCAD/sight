@@ -24,6 +24,7 @@
         <param name="follow_view_axes" default="false" />
         <param name="maximized" default="false" />
         <param name="restored" default="true" />
+        <param name="comparison_mode" default="false" />
 
         <channel name="toggle_view_visibility" />
         <channel name="box_widget_reset" />
@@ -33,12 +34,12 @@
         <channel name="shape_extruder_reset" />
         <channel name="ruler_activation" optional="true" />
         <channel name="ruler_deactivation" optional="true" />
-        <channel name="flythrough_path_activation" />
-        <channel name="flythrough_path_clear" />
-        <channel name="flythrough_path_points_available" />
-        <channel name="flythrough_path_mode_changed" />
-        <channel name="flythrough_camera_play" />
-        <channel name="flythrough_camera_pause" />
+        <channel name="flythrough_path_activation" optional="true" />
+        <channel name="flythrough_path_clear" optional="true" />
+        <channel name="flythrough_path_points_available" optional="true" />
+        <channel name="flythrough_path_mode_changed" optional="true" />
+        <channel name="flythrough_camera_play" optional="true" />
+        <channel name="flythrough_camera_pause" optional="true" />
         <channel name="flythrough_camera_interaction" optional="true" />
         <channel name="mesh_activation" optional="true" />
         <channel name="volume_activation" optional="true" />
@@ -238,14 +239,14 @@
             <ruler>
                 <config font_size="16" query_flags="0x40000000" always_display_all="true" priority="3" radius="1.5" />
             </ruler>
-            <config autoresetcamera="true" visible="${vr_visibility}" />
+            <config autoresetcamera="true" visible="${vr_visibility}" comparison_mode="${comparison_mode}" />
         </service>
 
         <service uid="image_negato3d_adp" type="sight::module::viz::scene3d::adaptor::image_series">
             <data series="${series_set}" />
             <data tf="${volume_tf}" />
             <data transfer_functions="${image_transfer_functions}" />
-            <config representation="negato3d" query_flags="0x40000000" interactive="true" priority="2" visible="${negato_visibility}" depth_bias="0.000001" transparency="${negato_3d_transparency}" />
+            <config representation="negato3d" query_flags="0x40000000" interactive="true" priority="2" visible="${negato_visibility}" depth_bias="0.000001" transparency="${negato_3d_transparency}" comparison_mode="${comparison_mode}" />
         </service>
 
         <service uid="landmarks_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::point">

@@ -35,6 +35,7 @@ select_dialog::select_dialog()
     new_signal<signals::selected_t>(signals::IMAGE_SELECTED);
     new_signal<signals::selected_t>(signals::MODEL_SELECTED);
     new_slot(slots::SELECT_IMAGE, &select_dialog::select_image, this);
+    new_slot(slots::SET_IMAGE_VISIBILITY, &select_dialog::set_image_visibility, this);
     new_slot(slots::SELECT_MODEL, &select_dialog::select_model, this);
     new_slot(slots::REMOVE_IMAGE, &select_dialog::remove_image, this);
     new_slot(slots::REMOVE_MODEL, &select_dialog::remove_model, this);
@@ -237,6 +238,16 @@ void select_dialog::select_image(std::string _id)
     if(selected != series_set->cend())
     {
         this->publish_image(std::dynamic_pointer_cast<data::image_series>(*selected));
+    }
+}
+
+//-----------------------------------------------------------------------------
+
+void select_dialog::set_image_visibility(std::string _id, bool _visible)
+{
+    if(_visible)
+    {
+        this->select_image(std::move(_id));
     }
 }
 

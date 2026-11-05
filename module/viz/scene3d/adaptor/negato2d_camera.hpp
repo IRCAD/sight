@@ -45,6 +45,9 @@ namespace sight::module::viz::scene3d::adaptor
  * - \b reset_camera(): zooms out the camera to see the whole scene.
  * - \b changeOrientation(int,int): sets the camera's orientation to one of the image's axes.
  *
+ * @section Signals Signals
+ * - \b slice_orientation(string, int): image ID and camera axis after a camera reset.
+ *
  * @section XML XML Configuration
  * @code{.xml}
     <service type="sight::module::viz::scene3d::adaptor::negato2d_camera" >
@@ -74,6 +77,12 @@ public:
 
     /// Generates default methods as New, dynamicCast, ...
     SIGHT_DECLARE_SERVICE(negato2d_camera, sight::viz::scene3d::adaptor);
+
+    struct signals
+    {
+        using slice_orientation_t = core::com::signal<void (std::string, int)>;
+        static inline const signal_key_t SLICE_ORIENTATION = "slice_orientation";
+    };
 
     struct slots
     {

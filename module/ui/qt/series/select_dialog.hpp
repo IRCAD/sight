@@ -46,6 +46,9 @@ namespace sight::module::ui::qt::series
  * - \b image_selected(): Emitted when the selected image changes.
  * - \b model_selected(): Emitted when a model is selected.
  *
+ * @section Slots Slots
+ * - \b set_image_visibility(string,bool): selects an image by identifier, or clears it when hidden.
+ *
  * @section XML XML Configuration
  *
  * @code{.xml}
@@ -83,10 +86,11 @@ public:
 
     struct slots
     {
-        static inline const slot_key_t SELECT_IMAGE = "select_image";
-        static inline const slot_key_t SELECT_MODEL = "select_model";
-        static inline const slot_key_t REMOVE_IMAGE = "remove_image";
-        static inline const slot_key_t REMOVE_MODEL = "remove_model";
+        static inline const slot_key_t SELECT_IMAGE         = "select_image";
+        static inline const slot_key_t SET_IMAGE_VISIBILITY = "set_image_visibility";
+        static inline const slot_key_t SELECT_MODEL         = "select_model";
+        static inline const slot_key_t REMOVE_IMAGE         = "remove_image";
+        static inline const slot_key_t REMOVE_MODEL         = "remove_model";
     };
 
     /// Constructor
@@ -114,6 +118,7 @@ private:
     void update_display_models(const data::series_set& _series_set);
     void publish_image(const data::image_series::sptr& _image);
     void select_image(std::string _id);
+    void set_image_visibility(std::string _id, bool _visible);
     void select_model(std::string _id, bool _visible);
     void remove_image(std::string _id);
     void remove_model(std::string _id);

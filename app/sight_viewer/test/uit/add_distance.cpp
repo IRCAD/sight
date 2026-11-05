@@ -79,8 +79,8 @@ SIGHT_GUI_TEST_CASE("add_distance")
 
     open_image(ui);
     const auto alone = ui.read(MAIN_SCENE, &QWidget::size);
-    ui.click("top_toolbar_left/volume");
-    ui.click("top_toolbar_view/Restore");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_view/Restore");
     reset_negatos(ui);
     show_main_scene_alone(ui, alone);
 

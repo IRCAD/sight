@@ -35,8 +35,8 @@ SIGHT_GUI_TEST_CASE("frontal_negato")
 
     // The camera turns to face this negato.
     ui.expect_image_changes(MAIN_SCENE, [&]{ui.drag(MAIN_SCENE, at(0.01, 0.5), at(0.01, 0.75));});
-    ui.click("top_toolbar_left/volume");
-    ui.click("top_toolbar_view/Restore");
+    ui.click("main_scene_view >> top_toolbar_left/volume");
+    ui.click("main_scene_view >> top_toolbar_view/Restore");
 
     reset_negatos(ui);
     ui.set(negato("frontal_scene_view"), 250);

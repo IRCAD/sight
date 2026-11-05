@@ -22,6 +22,7 @@
 #include "image_series.hpp"
 
 #include "negato.hpp"
+#include "negato2d.hpp"
 
 #include <data/image_series.hpp>
 
@@ -45,6 +46,7 @@ image_series::image_series() noexcept
     new_slot(slots::UPDATE_SLICES_FROM_WORLD, &image_series::update_slices_from_world, this);
     new_slot(slots::SET_SLICE_INDEX, &image_series::set_slice_index, this);
     new_slot(slots::SET_SLICE_TYPE, &image_series::set_slice_type, this);
+    new_slot(slots::SET_SLICE_ORIENTATION, &image_series::set_slice_orientation, this);
     new_slot(slots::FORWARD_PICKED_VOXEL, &image_series::forward_picked_voxel, this);
     new_slot(slots::SET_TRANSPARENCY, &image_series::set_transparency, this);
     new_slot(slots::RESET_CLIPPING_BOX, &image_series::reset_clipping_box, this);
@@ -570,24 +572,27 @@ void image_series::set_child_visibility(const std::string& _image_id, bool _visi
 
 //-----------------------------------------------------------------------------
 
-void image_series::set_image_visibility(std::string _image_id, bool _visible)
+void image_series::set_image_visibility(
+    std::string _image_id,
+    bool _visible
+)
 {
-    if(m_representation == representation_t::negato2d && _visible)
+    const bool exclusive_visibility = m_representation == representation_t::negato2d
+                                      || m_comparison_mode.lock()->value();
+    if(exclusive_visibility && _visible)
     {
         m_image_visibility[_image_id] = true;
         for(auto& [id, visible] : m_image_visibility)
         {
             visible = id == _image_id;
         }
-
-        this->set_visible(this->visible());
     }
     else
     {
         m_image_visibility[_image_id] = _visible;
-        this->set_visible(this->visible());
     }
 
+    this->set_visible(this->visible());
     if(const auto landmarks = m_landmarks.find(_image_id); landmarks != m_landmarks.end())
     {
         landmarks->second->slot("set_image_visibility")->run(_image_id, _visible);
@@ -695,6 +700,24 @@ void image_series::set_slice_type(int _from, int _to)
     if(m_representation != representation_t::volume)
     {
         this->request_render();
+    }
+}
+
+//-----------------------------------------------------------------------------
+
+void image_series::set_slice_orientation(std::string _image_id, int _axis)
+{
+    if(m_representation == representation_t::negato2d
+       && m_children.contains(_image_id)
+       && _axis >= negato2d::axis_t::x_axis
+       && _axis <= negato2d::axis_t::z_axis)
+    {
+        for(const auto& child : m_children)
+        {
+            std::static_pointer_cast<negato2d>(child.second)->set_orientation(
+                static_cast<negato2d::axis_t>(_axis)
+            );
+        }
     }
 }
 

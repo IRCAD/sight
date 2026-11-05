@@ -21,6 +21,9 @@
 
 #include "helper.hpp"
 
+#include <data/image_series.hpp>
+#include <data/model_series.hpp>
+
 #include <ui/test/gui_test.hpp>
 
 namespace sight::sight_viewer::uit
@@ -39,6 +42,36 @@ SIGHT_GUI_TEST_CASE("load_vtk")
     // Shown again, it is the same as before.
     ui.click("list_organ_editor_srv/hide_all_organs");
     ui.expect_image(MAIN_SCENE, reference("load_vtk"));
+}
+
+SIGHT_GUI_TEST_CASE("compare_image_and_mesh")
+{
+    open_image(ui);
+    open_mesh(ui);
+
+    ui.scroll_to("image_manager_widget_srv/image_comparison");
+    ui.set("image_manager_widget_srv/image_comparison", true);
+    ui.scroll_to("image_manager_widget_srv/model_comparison");
+    ui.set("image_manager_widget_srv/model_comparison", true);
+
+    ui.expect("comparison_volume_left_view >> scene_srv/view").visible();
+    ui.expect("comparison_volume_right_view >> scene_srv/view").visible();
+    ui.expect_data<data::image_series>("comparison_left_image").that(
+        "contains an image",
+        [](const data::image_series& _image){return _image.size_in_bytes() > 0;});
+    ui.expect_data<data::model_series>("comparison_right_model").that(
+        "contains a visible mesh",
+        [](const data::model_series& _model)
+        {
+            const auto& reconstructions = _model.get_reconstruction_db();
+            return reconstructions.size() == 1 && reconstructions.front()
+                   && reconstructions.front()->get_is_visible() && reconstructions.front()->get_mesh();
+        });
+
+    ui.set("parameter_toolbar_view/Data", true);
+    ui.scroll_to("image_manager_widget_srv/model_comparison");
+    ui.set("image_manager_widget_srv/model_comparison", false);
+    ui.expect(MAIN_SCENE).visible();
 }
 
 } // namespace sight::sight_viewer::uit
