@@ -128,33 +128,50 @@ std::size_t image::resize(const size_t& _size, const core::type& _type, pixel_fo
 
 std::size_t image::resize(const size_t& _size, const core::type& _type, pixel_format_t _format, bool _realloc)
 {
-    m_size           = _size;
-    m_type           = _type;
-    m_pixel_format   = _format;
-    m_num_components = pixel_format_to_num_components(_format);
-    m_stride         = m_type.size() * m_num_components;
+    SIGHT_THROW_IF(
+        "Undefined pixel format is only valid for an empty image.",
+        _format == pixel_format_t::undefined && _size != size_t {
+        });
+    SIGHT_THROW_IF("Invalid pixel format.", _format >= pixel_format_t::count);
+    const auto num_components = _format == pixel_format_t::undefined ? 1 : pixel_format_to_num_components(_format);
 
-    SIGHT_ASSERT("Number of components must be > 0", m_num_components > 0);
-    SIGHT_ASSERT("Number of components must be <= 4", m_num_components <= 4);
+    SIGHT_ASSERT("Number of components must be > 0", num_components > 0);
+    SIGHT_ASSERT("Number of components must be <= 4", num_components <= 4);
 
-    const std::size_t image_dims = this->num_dimensions();
+    std::size_t image_dims = 0;
+    for(const auto extent : _size)
+    {
+        if(extent == 0)
+        {
+            break;
+        }
+
+        ++image_dims;
+    }
+
     data::array::size_t array_size(image_dims);
 
     std::size_t count = 0;
-    if(m_num_components > 1)
+    if(num_components > 1 && image_dims > 0)
     {
         array_size.resize(image_dims + 1);
-        array_size[0] = m_num_components;
+        array_size[0] = num_components;
         count         = 1;
     }
 
     for(std::size_t i = 0 ; i < image_dims ; ++i)
     {
-        array_size[count] = m_size[i];
+        array_size[count] = _size[i];
         ++count;
     }
 
-    return m_data_array->resize(array_size, m_type, _realloc);
+    const auto result = m_data_array->resize(array_size, _type, _realloc);
+    m_size           = _size;
+    m_type           = _type;
+    m_pixel_format   = _format;
+    m_num_components = num_components;
+    m_stride         = _type.size() * num_components;
+    return result;
 }
 
 //------------------------------------------------------------------------------

@@ -1,0 +1,19 @@
+<plugin id="sight::module::compute::selector" library="true">
+    <requirement id="sight::module::compute" />
+    <requirement id="sight::module::ui" />
+
+    <extension implements="sight::service::extension::factory">
+        <type>sight::service::controller</type>
+        <service>sight::module::compute::selector::selector</service>
+        <object key="data.selection">sight::data::string</object>
+        <object key="data.range">sight::data::string</object>
+        <desc>Publishes and selects the compute backend for this application.</desc>
+    </extension>
+
+    <extension implements="sight::service::extension::factory">
+        <type>sight::service::controller</type>
+        <service>sight::module::compute::selector::choice_dialog</service>
+        <object key="data.range">sight::data::string</object>
+        <desc>Displays the compute backend choices and emits the user's selection.</desc>
+    </extension>
+</plugin>

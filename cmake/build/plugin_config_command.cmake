@@ -1,6 +1,9 @@
 # CMake script file launch at build time before the build of each module
 
-file(STRINGS "${PROJECT_DIR}/rc/plugin.xml" PLUGIN_CONTENT)
+if(NOT PLUGIN_XML)
+    set(PLUGIN_XML "${PROJECT_DIR}/rc/plugin.xml")
+endif()
+file(STRINGS "${PLUGIN_XML}" PLUGIN_CONTENT)
 
 set(FOUND_EXTENSION OFF)
 foreach(LINE ${PLUGIN_CONTENT})

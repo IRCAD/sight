@@ -267,6 +267,7 @@ public:
      * @param _size array of size in each direction (x,y,z)
      * @param _type type of a single pixel component value
      * @param _format specify the ordering and the meaning of a pixel components
+     *                (undefined is permitted only for an empty image)
      *
      * If the data array owns its buffer, this method will always work (until it remain free memory)
      * Otherwise an exception is thrown :

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="extension">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="class" type="xs:string" minOccurs="0" />
+                <xs:element name="type" type="xs:string" />
+                <xs:element name="backend" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="cpu" />
+                            <xs:enumeration value="threads" />
+                            <xs:enumeration value="cuda" />
+                            <xs:enumeration value="hip" />
+                            <xs:enumeration value="sycl" />
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="runtime" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="host" />
+                            <xs:enumeration value="cuda" />
+                            <xs:enumeration value="hip" />
+                            <xs:enumeration value="sycl" />
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+            <xs:attribute name="implements" type="xs:string" use="required" />
+            <xs:attribute name="id" type="xs:string" />
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

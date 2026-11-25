@@ -91,6 +91,24 @@ TEST_SUITE("sight::data::image")
 
 //------------------------------------------------------------------------------
 
+    TEST_CASE("empty_undefined_format")
+    {
+        auto image = std::make_shared<sight::data::image>();
+        image->resize({2, 1, 1}, sight::core::type::UINT8, sight::data::image::pixel_format_t::gray_scale);
+        image->resize({}, sight::core::type::UINT8, sight::data::image::pixel_format_t::undefined);
+        CHECK_EQ(image->size(), (sight::data::image::size_t {}));
+        CHECK_EQ(image->allocated_size_in_bytes(), 0);
+        CHECK_EQ(image->pixel_format(), sight::data::image::pixel_format_t::undefined);
+        CHECK_THROWS(image->resize({1, 1, 1}, sight::core::type::UINT8, sight::data::image::pixel_format_t::undefined));
+        CHECK_EQ(image->size(), (sight::data::image::size_t {}));
+
+        image->resize({}, sight::core::type::UINT8, sight::data::image::pixel_format_t::rgba);
+        CHECK_EQ(image->num_components(), 4);
+        CHECK_EQ(image->allocated_size_in_bytes(), 0);
+    }
+
+//------------------------------------------------------------------------------
+
     TEST_CASE("reallocation")
     {
         const sight::core::type typ_e1              = sight::core::type::INT16;
@@ -1039,6 +1057,11 @@ TEST_SUITE("sight::data::image")
         TEST(resize({1, 1, 1}, sight::core::type::UINT8, sight::data::image::pixel_format_t::rgb));
         TEST(resize({0, 0, 0}, sight::core::type::INT8, sight::data::image::pixel_format_t::rgb));
         TEST(resize({0, 0, 0}, sight::core::type::UINT8, sight::data::image::pixel_format_t::bgr));
+        image1->resize({1, 0, 0}, sight::core::type::UINT8, sight::data::image::pixel_format_t::bgr);
+        image2->resize({1, 0, 0}, sight::core::type::UINT8, sight::data::image::pixel_format_t::bgr);
+        image1->set_pixel(0, s_WHITE_PIXEL.data());
+        image2->set_pixel(0, s_WHITE_PIXEL.data());
+        CHECK(*image1 == *image2);
         TEST(set_pixel(0, s_BLACK_PIXEL.data()));
 
     #undef TEST

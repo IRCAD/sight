@@ -73,7 +73,7 @@
 constexpr static const char* strip_source_path(const char* const _path)
 {
 #ifndef SIGHT_SOURCE_DIR
-    return path;
+    return _path;
 #else
     if(_path[0] == '.')
     {

@@ -12,7 +12,18 @@ find_package(VTK QUIET REQUIRED COMPONENTS vtkImagingCore)
 
 target_link_libraries(module_filter_image PUBLIC VTK::ImagingCore)
 
-target_link_libraries(module_filter_image PUBLIC data service filter_image io_vtk ui ui_history)
+target_link_libraries(
+    module_filter_image
+    PUBLIC data
+           service
+           filter_image
+           io_vtk
+           ui
+           ui_history
+           compute_image
+)
+
+add_dependencies(module_filter_image module_compute)
 
 if(BUILD_TESTING)
     add_subdirectory(test/ut)

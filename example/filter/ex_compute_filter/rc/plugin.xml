@@ -1,0 +1,237 @@
+<plugin id="ex_compute_filter">
+    <requirement id="sight::module::compute::selector" />
+    <requirement id="sight::module::data" />
+    <requirement id="sight::module::service" />
+    <requirement id="sight::module::ui::qt" />
+
+    <extension implements="sight::app::extension::config">
+        <id>ex_compute_filter</id>
+        <config>
+            <!-- ******************************* Objects declaration ****************************** -->
+
+            <!-- This is the source image for the filtering. -->
+            <object uid="image1" type="sight::data::image" />
+            <!-- This is the output image for the filtering. -->
+            <object uid="image2" type="sight::data::image" />
+            <object uid="image_working" type="sight::data::image" />
+            <object uid="compute_backend" type="sight::data::string" preference="true" />
+            <object uid="compute_backend_range" type="sight::data::string" />
+
+            <!-- ******************************* UI declaration *********************************** -->
+
+            <!-- Windows & Main Menu -->
+            <service uid="main_frame" type="sight::module::ui::frame">
+                <gui>
+                    <frame>
+                        <name>Compute example: Image filter chain</name>
+                        <icon>ex_compute_filter/tuto.ico</icon>
+                        <min_size width="1280" height="720" />
+                    </frame>
+                    <menubar />
+                </gui>
+                <registry>
+                    <menubar sid="menubar_view" />
+                    <view sid="container_view" />
+                </registry>
+            </service>
+
+            <service uid="menubar_view" type="sight::module::ui::menubar">
+                <gui>
+                    <layout>
+                        <menu name="File" />
+                        <menu name="Filters" />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu sid="menu_file_view" />
+                    <menu sid="menu_filter_view" />
+                </registry>
+            </service>
+
+            <!-- Menus -->
+            <service uid="menu_file_view" type="sight::module::ui::menu">
+                <gui>
+                    <layout>
+                        <menu_item name="Open image" shortcut="Ctrl+O" />
+                        <separator />
+                        <menu_item name="Quit" special_action="QUIT" shortcut="Ctrl+Q" />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="open_image_act" />
+                    <menu_item sid="quit_act" />
+                </registry>
+            </service>
+
+            <service uid="menu_filter_view" type="sight::module::ui::menu">
+                <gui>
+                    <layout>
+                        <menu_item name="Apply threshold" />
+                        <menu_item name="Flip vertically" />
+                        <menu_item name="Reset output" />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="threshold_act" />
+                    <menu_item sid="flip_act" />
+                    <menu_item sid="reset_act" />
+                </registry>
+            </service>
+
+            <service uid="container_view" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="horizontal" />
+                        <view proportion="0" min_width="220" />
+                        <view proportion="1" />
+                        <view proportion="1" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="backend_settings_srv" />
+                    <view sid="image1_srv" />
+                    <view sid="image2_srv" />
+                </registry>
+            </service>
+
+            <!-- ******************************* Actions ****************************************** -->
+
+            <!-- Action to open image file: call update on image reader service -->
+            <service uid="open_image_act" type="sight::module::ui::action" />
+
+            <!-- Action to quit the application -->
+            <service uid="quit_act" type="sight::module::ui::quit" />
+
+            <service uid="threshold_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+            <service uid="flip_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+            <service uid="reset_act" type="sight::module::ui::action" />
+
+            <!-- ******************************* Services ***************************************** -->
+
+            <service uid="backend_choice_dialog_srv" type="sight::module::compute::selector::choice_dialog">
+                <data range="${compute_backend_range}" />
+            </service>
+
+            <service uid="backend_notifier_srv" type="sight::module::ui::qt::notifier">
+                <parent uid="container_view" />
+                <channels>
+                    <channel size="480x80" />
+                </channels>
+            </service>
+
+            <service uid="backend_selector_srv" type="sight::module::compute::selector::selector">
+                <data selection="${compute_backend}" range="${compute_backend_range}" />
+            </service>
+
+            <service uid="backend_settings_srv" type="sight::module::ui::qt::settings">
+                <config scrollable="false" />
+                <item data="${compute_backend}" values="${compute_backend_range}" name="Compute backend" widget="combobox" reset="false" />
+            </service>
+
+            <!-- Reader of the input image -->
+            <service uid="image_reader_srv" type="sight::module::ui::io::selector">
+                <data read="${image1}" />
+            </service>
+
+            <service uid="threshold_srv" type="sight::module::filter::image::threshold" auto_connect="false">
+                <input image="${image2}" />
+                <output image="${image_working}" />
+                <config lower="50" upper="255" />
+            </service>
+
+            <service uid="flip_srv" type="sight::module::filter::image::flip" auto_connect="false">
+                <input image="${image2}" />
+                <output image="${image_working}" />
+            </service>
+
+            <service uid="commit_filter_srv" type="sight::module::data::copy">
+                <data source="${image_working}" target="${image2}" />
+            </service>
+
+            <service uid="reset_image_srv" type="sight::module::data::copy">
+                <data source="${image1}" target="${image2}" />
+            </service>
+
+            <!--
+                Renderer of the 1st image:
+                This is the source image for the filtering.
+            -->
+            <service uid="image1_srv" type="sight::module::viz::sample::image">
+                <data image="${image1}" />
+            </service>
+
+            <!--
+                Rendered for the 2nd image:
+                This is the output image for the filtering.
+            -->
+            <service uid="image2_srv" type="sight::module::viz::sample::image">
+                <data image="${image2}" />
+            </service>
+
+            <connect>
+                <signal>open_image_act/updated</signal>
+                <slot>image_reader_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>image1/modified</signal>
+                <slot>reset_image_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>threshold_act/updated</signal>
+                <slot>threshold_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>flip_act/updated</signal>
+                <slot>flip_srv/flip_axis_y</slot>
+            </connect>
+
+            <connect>
+                <signal>threshold_srv/succeeded</signal>
+                <slot>commit_filter_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>flip_srv/succeeded</signal>
+                <slot>commit_filter_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>reset_act/updated</signal>
+                <slot>reset_image_srv/update</slot>
+            </connect>
+
+            <connect>
+                <signal>backend_selector_srv/selection_requested</signal>
+                <slot>backend_choice_dialog_srv/show</slot>
+            </connect>
+
+            <connect>
+                <signal>backend_choice_dialog_srv/selected</signal>
+                <slot>backend_selector_srv/try_selection</slot>
+            </connect>
+
+            <connect>
+                <signal>backend_choice_dialog_srv/canceled</signal>
+                <slot>backend_selector_srv/request_selection</slot>
+            </connect>
+
+            <connect>
+                <signal>backend_selector_srv/notification_created</signal>
+                <slot>backend_notifier_srv/add_notification</slot>
+            </connect>
+
+            <connect>
+                <signal>backend_selector_srv/ready</signal>
+                <slot>threshold_act/enable</slot>
+                <slot>flip_act/enable</slot>
+            </connect>
+        </config>
+    </extension>
+</plugin>

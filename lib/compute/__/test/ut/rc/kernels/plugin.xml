@@ -1,0 +1,32 @@
+<plugin id="sight::compute::ut::kernels">
+    <extension implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::xml_kernel</class>
+        <type>sight::compute::ut::xml_provider</type>
+        <backend>cpu</backend>
+    </extension>
+    <extension implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::kernels::test_kernel</class>
+        <type>sight::compute::ut::test_provider</type>
+        <backend>cpu</backend>
+    </extension>
+    <extension implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::xml_kernel</class>
+        <type>sight::compute::ut::incompatible_xml_provider</type>
+        <backend>cpu</backend>
+    </extension>
+    <extension implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::missing_kernel</class>
+        <type>sight::compute::ut::missing_provider</type>
+        <backend>cpu</backend>
+    </extension>
+    <extension implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::null_kernel</class>
+        <type>sight::compute::ut::null_provider</type>
+        <backend>cpu</backend>
+    </extension>
+    <extension id="compute.ut.duplicate" implements="sight::compute::extension::operation">
+        <class>sight::compute::ut::duplicate_kernel</class>
+        <type>sight::compute::ut::xml_provider</type>
+        <backend>cpu</backend>
+    </extension>
+</plugin>

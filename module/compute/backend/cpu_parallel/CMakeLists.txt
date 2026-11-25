@@ -1,0 +1,12 @@
+sight_compute_generate_builtin_backend_plugin(cpu_parallel)
+sight_add_target(module_compute_cpu_parallel TYPE MODULE)
+get_property(threads_kernel_source GLOBAL PROPERTY SIGHT_COMPUTE_THREADS_KERNEL_SOURCE)
+target_sources(module_compute_cpu_parallel PRIVATE "${threads_kernel_source}")
+
+target_link_libraries(module_compute_cpu_parallel PUBLIC compute_image PRIVATE sight_compute_kokkos_threads)
+add_dependencies(module_compute_cpu_parallel module_compute_cpu)
+sight_compute_stage_kokkos_runtime(module_compute_cpu_parallel "${SIGHT_COMPUTE_KOKKOS_THREADS_PREFIX}" threads)
+
+if(SIGHT_BUILD_TESTS)
+    add_subdirectory(test/ut)
+endif()

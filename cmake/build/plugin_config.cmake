@@ -14,10 +14,15 @@ function(plugin_setup PROJECT)
         endif()
     endforeach()
 
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rc/plugin.xml")
+    if(SIGHT_PLUGIN_XML)
+        set(plugin_xml "${SIGHT_PLUGIN_XML}")
+    else()
+        set(plugin_xml "${CMAKE_CURRENT_SOURCE_DIR}/rc/plugin.xml")
+    endif()
+    if(EXISTS "${plugin_xml}")
         set(PLUGIN_CONFIG_COMMAND
             ${CMAKE_COMMAND} -DPROJECT="${PROJECT}" -DPROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-            -DCMAKE_SCRIPTS_DIR="${FWCMAKE_BUILD_FILES_DIR}"
+            -DPLUGIN_XML="${plugin_xml}" -DCMAKE_SCRIPTS_DIR="${FWCMAKE_BUILD_FILES_DIR}"
             -DREGISTERSERVICE_OUTPUT_PATH="${CMAKE_CURRENT_BINARY_DIR}" -DPROJECT_NAME="${PROJECT_NAME}" -P
             "${FWCMAKE_RESOURCE_PATH}/build/plugin_config_command.cmake"
         )
@@ -29,12 +34,12 @@ function(plugin_setup PROJECT)
             OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/registerServices.cpp"
             COMMAND ${PLUGIN_CONFIG_COMMAND}
             MAIN_DEPENDENCY "${FWCMAKE_BUILD_FILES_DIR}/registerServices.cpp.in"
-            DEPENDS ${PLUGIN_CONFIG_COMMAND_DEPENDS} "${CMAKE_CURRENT_SOURCE_DIR}/rc/plugin.xml"
+            DEPENDS ${PLUGIN_CONFIG_COMMAND_DEPENDS} "${plugin_xml}"
             COMMENT "Generating service registration file for ${PROJECT}"
         )
 
         # Determine if the plugin need to be started in the profile.xml
-        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/rc/plugin.xml" PLUGIN_CONTENT)
+        file(STRINGS "${plugin_xml}" PLUGIN_CONTENT)
         foreach(LINE ${PLUGIN_CONTENT})
             if("${LINE}" MATCHES "<plugin.*")
                 if("${LINE}" MATCHES "<plugin.*autostart=\"true\".*")

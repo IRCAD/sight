@@ -47,8 +47,10 @@ cget
 cgogn
 charuco
 charucoboard
+clangd
 cmake
 cmpf
+cmplr
 coef
 coeffs
 coefs
@@ -58,6 +60,7 @@ crange
 ctest
 ctmr
 cuda
+cudacxx
 cumul
 cuptr
 curryfication
@@ -66,6 +69,7 @@ cwptr
 czip
 dbid
 dbow
+dcmake
 dcmtk
 ddthh
 decm
@@ -83,6 +87,7 @@ dir
 dlpi
 dmat
 dquat
+dsight
 dsriod
 dvec
 echography
@@ -122,7 +127,10 @@ hfdr
 hhmmss
 hicpp
 hidpi
+hipcc
 hocevar
+icpx 
+icx
 id
 ifdef
 ifndef
@@ -159,6 +167,7 @@ keratometry
 kigali
 kitti
 kitware
+kokkos
 ld
 levenberg
 libjpeg
@@ -277,6 +286,7 @@ rgb
 rgba
 rgbd
 rmse
+rocm
 rodrigues
 rosbag
 rpath
@@ -297,6 +307,7 @@ snorm
 sobel
 solvepnp
 soversion
+spir
 sptr
 sriod
 sruid
@@ -307,6 +318,7 @@ surfacic
 svdecomp
 svfb
 svtk
+sycl
 tab
 tableofcontents
 tagtl

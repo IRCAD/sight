@@ -1,0 +1,54 @@
+/************************************************************************
+ *
+ * Copyright (C) 2026 IRCAD France
+ *
+ * This file is part of Sight.
+ *
+ * Sight is free software; you can redistribute it and/or modify it under
+ * the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ ***********************************************************************/
+
+#include <compute/__/backend/runtime.hpp>
+#include <compute/__/backend/types.hpp>
+#include <@SIGHT_COMPUTE_TEST_HEADER@>
+
+#include <core/runtime/runtime.hpp>
+
+#include <doctest/doctest.h>
+
+#include <iostream>
+
+TEST_SUITE("@SIGHT_COMPUTE_TEST_SUITE@")
+{
+    TEST_CASE("@SIGHT_COMPUTE_TEST_NAME@")
+    {
+        sight::core::runtime::load_module("sight::module::compute");
+        sight::core::runtime::load_module("@SIGHT_COMPUTE_TEST_RUNTIME_MODULE@");
+        sight::core::runtime::load_module("@SIGHT_COMPUTE_TEST_MODULE@");
+#cmakedefine SIGHT_COMPUTE_TEST_RESTART_MODULE
+#ifdef SIGHT_COMPUTE_TEST_RESTART_MODULE
+        sight::core::runtime::unload_module("@SIGHT_COMPUTE_TEST_MODULE@");
+        sight::core::runtime::load_module("@SIGHT_COMPUTE_TEST_MODULE@");
+#endif
+        constexpr auto backend = @SIGHT_COMPUTE_TEST_BACKEND@;
+        if(!sight::compute::available(backend))
+        {
+            constexpr auto skip_message = "@SIGHT_COMPUTE_TEST_SKIP_MESSAGE@";
+            if(*skip_message != '\0')
+            {
+                std::cout << skip_message << '\n';
+            }
+            else
+            {
+                CHECK(sight::compute::available(backend));
+            }
+
+            return;
+        }
+
+        test_@SIGHT_COMPUTE_TEST_NAME@(backend);
+    }
+}

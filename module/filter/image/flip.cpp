@@ -22,7 +22,12 @@
 
 #include "module/filter/image/flip.hpp"
 
-#include <filter/image/flipper.hpp>
+#define SIGHT_PROFILING_DISABLED
+#include <core/profiling.hpp>
+
+#include <compute/image/flip.hpp>
+
+#include <data/helper/medical_image.hpp>
 
 namespace sight::module::filter::image
 {
@@ -54,6 +59,11 @@ void flip::starting()
 
 void flip::updating()
 {
+    SIGHT_PROFILE("image flip filter update");
+
+    const auto flip_axes = m_flip_axes;
+    m_flip_axes.fill(false);
+
     auto input  = m_source.lock();
     auto output = m_target.lock();
 
@@ -68,12 +78,19 @@ void flip::updating()
         return;
     }
 
-    if(output->size() != input->size())
+    if(!data::helper::medical_image::check_image_validity(input.get_shared()))
     {
-        output->resize(input->size(), input->type(), input->pixel_format());
+        output->deep_copy(input.get_shared());
+    }
+    else
+    {
+        sight::compute::image::flip(*input, *output, flip_axes);
+        output->copy_information(input.get_shared());
+
+        // Match the legacy ITK conversion, which initializes missing slice indices to the image center.
+        data::helper::medical_image::check_image_slice_index(*output);
     }
 
-    sight::filter::image::flipper::flip(input.get_shared(), output.get_shared(), m_flip_axes);
     output->async_emit(data::signals::MODIFIED);
     this->async_emit(signals::SUCCEEDED);
 }
@@ -88,7 +105,7 @@ void flip::stopping()
 
 void flip::flip_axis_x()
 {
-    m_flip_axes[0] = !(m_flip_axes[0]);
+    m_flip_axes[0] = true;
     this->updating();
 }
 
@@ -96,7 +113,7 @@ void flip::flip_axis_x()
 
 void flip::flip_axis_y()
 {
-    m_flip_axes[1] = !(m_flip_axes[1]);
+    m_flip_axes[1] = true;
     this->updating();
 }
 
@@ -104,7 +121,7 @@ void flip::flip_axis_y()
 
 void flip::flip_axis_z()
 {
-    m_flip_axes[2] = !(m_flip_axes[2]);
+    m_flip_axes[2] = true;
     this->updating();
 }
 

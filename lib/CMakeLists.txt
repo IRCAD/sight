@@ -1,4 +1,5 @@
 add_subdirectory(__)
+add_subdirectory(compute)
 add_subdirectory(geometry)
 add_subdirectory(io/__)
 add_subdirectory(io/itk)

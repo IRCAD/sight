@@ -62,6 +62,8 @@ class SIGHT_CORE_CLASS_API buffer_malloc_policy : public buffer_allocation_polic
 {
 public:
 
+    using buffer_allocation_policy::reallocate;
+
     SIGHT_CORE_API void allocate(
         buffer_t& _buffer,
         buffer_allocation_policy::size_type _size
@@ -181,6 +183,8 @@ private:
 class SIGHT_CORE_CLASS_API buffer_no_alloc_policy : public buffer_allocation_policy
 {
 public:
+
+    using buffer_allocation_policy::reallocate;
 
     SIGHT_CORE_API void allocate(
         buffer_t& _buffer,

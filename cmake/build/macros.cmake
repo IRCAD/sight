@@ -131,6 +131,11 @@ function(get_header_file_install_destination)
         string(REPLACE "__" "." THEME ${THEME})
         set(PROJECT_PATH "${THEME}/${PROJECT}")
     endif()
+    if(CURRENT_SOURCE_DIRS_LEN GREATER 3)
+        list(SUBLIST CURRENT_SOURCE_DIRS 3 -1 PROJECT_SUBDIRECTORIES)
+        list(JOIN PROJECT_SUBDIRECTORIES "/" PROJECT_SUBDIRECTORIES)
+        string(APPEND PROJECT_PATH "/${PROJECT_SUBDIRECTORIES}")
+    endif()
 
     if("${ROOT}" STREQUAL "lib")
         set(HEADER_FILE_DESTINATION_REL "${PROJECT_PATH}")
@@ -774,6 +779,10 @@ macro(fw_lib SIGHT_TARGET OBJECT_LIBRARY)
         endif()
 
         # Add all targets to the build-tree export set
+        set_property(
+            TARGET ${SIGHT_TARGET} PROPERTY SIGHT_BUILD_EXPORT_FILE
+                                            "${CMAKE_BINARY_DIR}/cmake/${PROJECT_NAME}_${SIGHT_TARGET}_Targets.cmake"
+        )
         export(EXPORT ${PROJECT_NAME}_${SIGHT_TARGET}_Targets
                FILE "${CMAKE_BINARY_DIR}/cmake/${PROJECT_NAME}_${SIGHT_TARGET}_Targets.cmake"
                NAMESPACE ${PROJECT_NAME}::
@@ -822,6 +831,7 @@ endmacro()
 # Create a module target
 # Disable too many statements error for cmake-lint
 # cmake-lint: disable=R0915
+# cmake-lint: disable=R0912
 macro(fw_module SIGHT_TARGET TARGET_TYPE TARGET_REQUIRE_ADMIN)
 
     if(SIGHT_ENABLE_PCH AND MSVC AND NOT ${SIGHT_TARGET}_DISABLE_PCH)
@@ -837,7 +847,7 @@ macro(fw_module SIGHT_TARGET TARGET_TYPE TARGET_REQUIRE_ADMIN)
         )
 
         # create the custom command that may generate the plugin.xml and the registerServices.cpp file
-        if(EXISTS "${${SIGHT_TARGET}_DIR}/rc/plugin.xml")
+        if(EXISTS "${${SIGHT_TARGET}_DIR}/rc/plugin.xml" OR NOT "${SIGHT_PLUGIN_XML}" STREQUAL "")
             target_sources(${SIGHT_TARGET} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/registerServices.cpp")
             set_source_files_properties(
                 "${CMAKE_CURRENT_BINARY_DIR}/registerServices.cpp" PROPERTIES GENERATED TRUE SKIP_AUTOMOC ON
@@ -992,9 +1002,25 @@ macro(fw_module SIGHT_TARGET TARGET_TYPE TARGET_REQUIRE_ADMIN)
     endif()
 
     set(${SIGHT_TARGET}_RC_BUILD_DIR "${CMAKE_BINARY_DIR}/${SIGHT_MODULE_RC_PREFIX}/${SIGHT_TARGET}")
-    if(EXISTS "${PRJ_SOURCE_DIR}/rc")
+    if(SIGHT_PLUGIN_XML)
+        set(resource_source_dir "${CMAKE_CURRENT_BINARY_DIR}/generated_rc")
+        file(MAKE_DIRECTORY "${resource_source_dir}")
+        if(EXISTS "${PRJ_SOURCE_DIR}/rc")
+            if("${SIGHT_PLUGIN_XML}" STREQUAL "${resource_source_dir}/plugin.xml")
+                file(COPY "${PRJ_SOURCE_DIR}/rc/" DESTINATION "${resource_source_dir}" PATTERN "plugin.xml" EXCLUDE)
+            else()
+                file(COPY "${PRJ_SOURCE_DIR}/rc/" DESTINATION "${resource_source_dir}")
+            endif()
+        endif()
+        if(NOT "${SIGHT_PLUGIN_XML}" STREQUAL "${resource_source_dir}/plugin.xml")
+            configure_file("${SIGHT_PLUGIN_XML}" "${resource_source_dir}/plugin.xml" COPYONLY)
+        endif()
+    else()
+        set(resource_source_dir "${PRJ_SOURCE_DIR}/rc")
+    endif()
+    if(EXISTS "${resource_source_dir}")
         create_resources_target(
-            ${SIGHT_TARGET} ${SIGHT_TARGET}_rc "${PRJ_SOURCE_DIR}/rc" "${${SIGHT_TARGET}_RC_BUILD_DIR}"
+            ${SIGHT_TARGET} ${SIGHT_TARGET}_rc "${resource_source_dir}" "${${SIGHT_TARGET}_RC_BUILD_DIR}"
         )
         add_dependencies(${SIGHT_TARGET} ${SIGHT_TARGET}_rc)
     endif()
@@ -1079,7 +1105,7 @@ macro(sight_add_target)
         PREFIX
         TIMEOUT
     )
-    set(multiValueArgs)
+    set(multiValueArgs SOURCES)
     cmake_parse_arguments(SIGHT_TARGET "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
     set(NAME ${ARGV0})
@@ -1087,6 +1113,8 @@ macro(sight_add_target)
     message(STATUS "Configuring ${NAME}: ${CMAKE_CURRENT_SOURCE_DIR}")
 
     init_project(${NAME} ${SIGHT_TARGET_TYPE})
+    list(APPEND ${NAME}_SOURCES ${SIGHT_TARGET_SOURCES})
+    list(REMOVE_DUPLICATES ${NAME}_SOURCES)
 
     if(NOT DEFINED SIGHT_TARGET_PCH)
         set(SIGHT_TARGET_PCH ON)

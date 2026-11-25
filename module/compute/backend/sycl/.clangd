@@ -1,0 +1,12 @@
+# Parse SYCL host code without Intel's device compiler extensions.
+
+CompileFlags:
+  Remove:
+    - "-fsycl"
+    - "-fno-sycl-id-queries-fit-in-int"
+    - "-fsycl-dead-args-optimization"
+    - "-fsycl-targets=*"
+    - "-fsycl-unnamed-lambda"
+    - "-fno-sycl-rdc"
+    - "-Xsycl-target-backend"
+    - "-device *"

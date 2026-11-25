@@ -1,0 +1,22 @@
+# Parallel Kokkos headers need the GPU database but do not inherit module/compute's configuration.
+# Strip vendor-only flags for host-side parsing; these settings never change the real build.
+CompileFlags:
+  CompilationDatabase: ../../../../.cache/clangd/compute
+  Remove:
+    - "-forward-unknown-to-host-compiler"
+    - "--expt-relaxed-constexpr"
+    - "-Xcompiler*"
+    - "--generate-code*"
+    - "--Werror"
+    - "-extended-lambda"
+    - "--extended-lambda"
+    - "-arch=*"
+    - "-fsycl"
+    - "-fno-sycl-id-queries-fit-in-int"
+    - "-fsycl-dead-args-optimization"
+    - "-fsycl-targets=*"
+    - "-fsycl-unnamed-lambda"
+    - "-fno-sycl-rdc"
+    - "-Xsycl-target-backend"
+    - "-device *"
+  Add: [--cuda-host-only]

@@ -62,7 +62,7 @@
                 <gui>
                     <layout>
                         <menu_item name="Compute image filter" />
-                        <menu_item name="Toggle vertical image flipping" />
+                        <menu_item name="Flip image" />
                     </layout>
                 </gui>
                 <registry>

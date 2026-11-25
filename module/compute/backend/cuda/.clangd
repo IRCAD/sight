@@ -1,0 +1,13 @@
+# Strip out nvcc-specific flags so clangd doesn't complain
+
+CompileFlags:
+  Remove:
+    - "-forward-unknown-to-host-compiler"
+    - "--expt-relaxed-constexpr"
+    - "-Xcompiler*"
+    - "--generate-code*"
+    - "--Werror"
+    - "-extended-lambda"
+    - "--extended-lambda"
+    - "-arch=*"
+  Add: [--cuda-host-only]

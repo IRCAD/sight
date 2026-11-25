@@ -1,5 +1,6 @@
 add_subdirectory(__)
 add_subdirectory(filter)
+add_subdirectory(compute)
 add_subdirectory(geometry)
 add_subdirectory(io)
 add_subdirectory(ui)

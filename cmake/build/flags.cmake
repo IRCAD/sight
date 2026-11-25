@@ -81,6 +81,7 @@ endmacro()
 # C/C++ standard
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
@@ -184,14 +185,16 @@ add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:C,CXX>>:
 add_compile_options(
     "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-arch:${SIGHT_ARCH} -favor:blend>"
 )
-add_compile_options("$<$<CXX_COMPILER_ID:GNU,Clang>:-march=${SIGHT_ARCH};-mtune=generic>")
+add_compile_options(
+    "$<$<AND:$<CXX_COMPILER_ID:GNU,Clang>,$<COMPILE_LANGUAGE:C,CXX>>:-march=${SIGHT_ARCH};-mtune=generic>"
+)
 
 # Floating point configuration
 add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:C,CXX>>:/fp:precise;/Qfast_transcendentals>")
 add_compile_options(
     "$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-fp:precise;-Qfast_transcendentals>"
 )
-add_compile_options("$<$<CXX_COMPILER_ID:GNU,Clang>:-mfpmath=sse>")
+add_compile_options("$<$<AND:$<CXX_COMPILER_ID:GNU,Clang>,$<COMPILE_LANGUAGE:C,CXX>>:-mfpmath=sse>")
 
 #
 # Options: features, workarounds
@@ -214,7 +217,7 @@ add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:C,CXX>>:
 add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-Zc:preprocessor>")
 
 # AES support is enabled with pragmas on GCC, Clang needs the explicit CLI flag
-add_compile_options("$<$<CXX_COMPILER_ID:Clang>:-maes>")
+add_compile_options("$<$<AND:$<CXX_COMPILER_ID:Clang>,$<COMPILE_LANGUAGE:C,CXX>>:-maes>")
 
 # OpenMP
 find_package(OpenMP QUIET REQUIRED)

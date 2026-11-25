@@ -10,10 +10,10 @@ variables:
 
 include:
     - project: "sight/sight-gitlab"
-      ref: "960b6b8ed90671c38149a92b5e603ce4b110dab6"
+      ref: "b0bb6ae34a52246f6a4fa70db1b2df667ae1cebf"
       file: "/.templates/deploy.yml"
     - project: "sight/sight-gitlab"
-      ref: "e9d00a4b0748ac95d7042aacc949bb28f1349821"
+      ref: "b0bb6ae34a52246f6a4fa70db1b2df667ae1cebf"
       file: "/.templates/build.yml"
 
 lint:ubuntu-26.04:
@@ -21,6 +21,7 @@ lint:ubuntu-26.04:
     variables:
         ENABLE_CLANG_TIDY: "ON"
         SIGHT_GIT_BRANCH: "dev"
+        PRE_CHECK_COMMAND: "cmake --build . --target sight_compute_kokkos_threads_build"
     tags:
         - linux-power-runner
 
@@ -44,6 +45,7 @@ lint:ubuntu-26.04:
         SIGHT_TEST_LOG_FALLBACK_DIR: "none"
         SIGHT_TEST_LOG_KEEP: "1"
         ENABLE_NVJPEG2K: "OFF"
+        EXTRA_CMAKE_CONFIGURE_ARGS: "-DSIGHT_COMPUTE_ENABLE_HIP=OFF -DSIGHT_COMPUTE_ENABLE_SYCL=OFF"
     script:
         - !reference [.build_sight_linux]
         - |
@@ -224,6 +226,7 @@ deploy:apps-linux-release:
         SIGHT_TEST_LOG_KEEP: "1"
         SIGHT_TEST_DUMP_DIR: "${CI_PROJECT_DIR}\\build\\test-dumps"
         ENABLE_NVJPEG2K: "OFF"
+        EXTRA_CMAKE_CONFIGURE_ARGS: "-DSIGHT_COMPUTE_ENABLE_HIP=OFF -DSIGHT_COMPUTE_ENABLE_SYCL=OFF"
     stage: build
     script:
         - !reference [.build_sight_windows]

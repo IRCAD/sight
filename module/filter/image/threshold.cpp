@@ -22,10 +22,12 @@
 
 #include "module/filter/image/threshold.hpp"
 
-#include <data/image.hpp>
-#include <data/image_series.hpp>
+#define SIGHT_PROFILING_DISABLED
+#include <core/profiling.hpp>
 
-#include <filter/image/threshold.hpp>
+#include <compute/image/threshold.hpp>
+
+#include <data/image.hpp>
 
 namespace sight::module::filter::image
 {
@@ -53,6 +55,8 @@ void threshold::stopping()
 
 void threshold::updating()
 {
+    SIGHT_PROFILE("image threshold filter update");
+
     // retrieve the input object
     auto input  = m_source.lock();
     auto output = m_target.lock();
@@ -68,12 +72,20 @@ void threshold::updating()
         return;
     }
 
-    if(output->size() != input->size())
-    {
-        output->resize(input->size(), input->type(), input->pixel_format());
-    }
+    SIGHT_THROW_IF("Threshold filter only supports scalar images", input->num_components() != 1);
+    SIGHT_ASSERT("Sorry, image must be 3D", input->num_dimensions() == 3);
 
-    sight::filter::image::threshold(*input, *m_lower_threshold, *m_upper_threshold, *output, *m_binary);
+    sight::compute::image::threshold(
+        *input,
+        *output,
+        *m_lower_threshold,
+        *m_upper_threshold,
+        *m_binary
+    );
+
+    output->copy_information(input.get_shared());
+    static_cast<data::object&>(*output).data::object::deep_copy(input.get_shared());
+
     output->async_emit(data::signals::MODIFIED);
     this->async_emit(signals::SUCCEEDED);
 }

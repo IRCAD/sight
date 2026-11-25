@@ -1,4 +1,6 @@
 <plugin id="sight::module::filter::image" library="true">
+    <requirement id="sight::module::compute" />
+
     <extension implements="sight::service::extension::factory">
         <type>sight::service::filter</type>
         <service>sight::module::filter::image::automatic_registration</service>
