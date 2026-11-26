@@ -459,7 +459,8 @@ TEST_SUITE("sight::core::test_minidump")
         }
 
         sight::core::os::temp_dir temporary;
-        const auto directory = temporary.path() / "dumps";
+        // A space in the path, which the debugger must not split.
+        const auto directory = temporary.path() / "crash dumps";
         REQUIRE(std::filesystem::create_directory(directory));
 
         // Without a dump directory: the stack of the crash only, and the process still ends on its signal.

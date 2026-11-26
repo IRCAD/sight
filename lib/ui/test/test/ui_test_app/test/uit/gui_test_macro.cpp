@@ -112,8 +112,10 @@ SIGHT_GUI_TEST_CASE("reports_a_process_that_does_not_exit")
     REQUIRE(dumps.isValid());
     environment.insert("SIGHT_TEST_DUMP_DIR", dumps.path());
 
-    // Not this test's own desktop: the run gets its own, and the process that watches it.
+    // Not this test's own desktop: the run gets its own, and the process that watches it, even when this test is
+    // watched on the desktop of the user.
     environment.remove("SIGHT_GUI_TEST_DESKTOP");
+    environment.remove("SIGHT_UI_TEST_VISIBLE");
 
     QProcess run;
     run.setProcessEnvironment(environment);
@@ -148,10 +150,11 @@ SIGHT_GUI_TEST_CASE("reports_a_supervised_scenario_that_does_not_exit")
     REQUIRE(dumps.isValid());
     environment.insert("SIGHT_TEST_DUMP_DIR", dumps.path());
 
-    // A run of its own, not a scenario of this one.
+    // A run of its own, not a scenario of this one, watched as under CTest even when this test is visible.
     environment.remove("SIGHT_GUI_TEST_DESKTOP");
     environment.remove("SIGHT_GUI_TEST_CHILD");
     environment.remove("SIGHT_GUI_TEST_FINISHED_EVENT");
+    environment.remove("SIGHT_UI_TEST_VISIBLE");
 
     QProcess run;
     run.setProcessEnvironment(environment);
@@ -169,6 +172,63 @@ SIGHT_GUI_TEST_CASE("reports_a_supervised_scenario_that_does_not_exit")
     INFO(errors.toStdString());
     CHECK(errors.contains("scenario finished, process did not exit within 1 s"));
     CHECK(output.contains("running ui_test_app::fails_when_asked"));
+    CHECK(run.exitCode() != 0);
+}
+
+//------------------------------------------------------------------------------
+
+/// True in the process that runs several scenarios one after the other: on Windows, the run on a desktop of its own,
+/// not the process that created it.
+static bool is_a_supervisor() noexcept
+{
+#ifdef WIN32
+    return !qEnvironmentVariableIsSet("SIGHT_GUI_TEST_CHILD") && qEnvironmentVariableIsSet("SIGHT_GUI_TEST_DESKTOP");
+#else
+    return !qEnvironmentVariableIsSet("SIGHT_GUI_TEST_CHILD");
+#endif
+}
+
+// Only blocks for the scenario below. A supervisor runs no scenario itself, so this is done before main(). It does
+// nothing when the variable is not set, as during the discovery of the tests.
+[[maybe_unused]] static const bool SUPERVISOR_BLOCKS_AT_EXIT =
+    qEnvironmentVariableIsSet("SIGHT_GUI_TEST_BLOCK_SUPERVISOR_AT_EXIT") && is_a_supervisor()
+    && std::atexit(&block_forever) == 0;
+
+//------------------------------------------------------------------------------
+
+SIGHT_GUI_TEST_CASE("reports_a_supervisor_that_does_not_exit")
+{
+    // Two scenarios in one run: both pass, and the process that runs them never exits.
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("SIGHT_GUI_TEST_BLOCK_SUPERVISOR_AT_EXIT", "1");
+    environment.insert("SIGHT_GUI_TEST_EXIT_GRACE", "1");
+
+    const QTemporaryDir dumps;
+    REQUIRE(dumps.isValid());
+    environment.insert("SIGHT_TEST_DUMP_DIR", dumps.path());
+
+    // A run of its own, not a scenario of this one, watched as under CTest even when this test is visible.
+    environment.remove("SIGHT_GUI_TEST_DESKTOP");
+    environment.remove("SIGHT_GUI_TEST_CHILD");
+    environment.remove("SIGHT_GUI_TEST_FINISHED_EVENT");
+    environment.remove("SIGHT_UI_TEST_VISIBLE");
+
+    QProcess run;
+    run.setProcessEnvironment(environment);
+    run.start(
+        QString::fromStdString(boost::dll::program_location().string()),
+        {"--test-case=blocks_at_exit_when_asked,validates_names_from_the_loaded_profile", "--test-suite=ui_test_app"
+        });
+    REQUIRE(run.waitForStarted());
+    constexpr int ctest_margin_ms = 280'000;
+    REQUIRE(run.waitForFinished(ctest_margin_ms));
+
+    const QByteArray output = run.readAllStandardOutput();
+    const QByteArray errors = run.readAllStandardError();
+    INFO(output.toStdString());
+    INFO(errors.toStdString());
+    CHECK(output.contains("2/2 GUI scenarios passed"));
+    CHECK(errors.contains("scenario finished, process did not exit within 1 s"));
     CHECK(run.exitCode() != 0);
 }
 

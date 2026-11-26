@@ -42,12 +42,14 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,8 @@
 // After windows.h, which it needs.
 #include <crtdbg.h>
 #include <dbghelp.h>
+#include <psapi.h>
+#include <tlhelp32.h>
 #pragma comment(lib, "dbghelp.lib")
 #else
 #include <fcntl.h>
@@ -91,6 +95,22 @@ extern "C" SIGHT_TEST_EXPORT constinit const char sight_test_target[] = "@SIGHT_
 //------------------------------------------------------------------------------
 
 #ifdef WIN32
+/// Closes a handle of Windows when it goes out of scope.
+struct handle_closer
+{
+    void operator()(HANDLE _handle) const noexcept
+    {
+        if(_handle != INVALID_HANDLE_VALUE)
+        {
+            ::CloseHandle(_handle);
+        }
+    }
+};
+
+using unique_handle = std::unique_ptr<void, handle_closer>;
+
+//------------------------------------------------------------------------------
+
 #ifdef _DEBUG
 /// A debug assertion or a qFatal would open a box waiting for a click, and hold the test until its timeout. Going on
 /// after a broken assertion would pass a test that should not: it ends the process with its message.
@@ -444,7 +464,8 @@ static bool install_test_dump_handler()
         {
             s_crash_command.insert(
                 s_crash_command.end(),
-                {"-o", "process save-core --plugin-name=minidump " + dump_path("dmp")});
+                // lldb splits the path at its spaces unless it is quoted. gdb takes the rest of its line as is.
+                {"-o", "process save-core --plugin-name=minidump \"" + dump_path("dmp") + "\""});
         }
 
         s_crash_command.insert(s_crash_command.end(), {"-o", "process detach"});
@@ -556,206 +577,15 @@ static std::string_view format_result(const doctest::CurrentTestCaseStats& _stat
 
 //------------------------------------------------------------------------------
 
-/// Opens one log per test case execution; subcase traversals stay in it.
-///
-/// Doctest starts and ends cases on the runner thread, but its crash handler ends them on the crashing thread, which
-/// may be a worker: that path only uses the atomic pointer and fixed buffers.
-class test_log_listener final : public doctest::IReporter
+/// A doctest reporter that does nothing: each reporter below only overrides what it needs.
+struct quiet_reporter : public doctest::IReporter
 {
-public:
-
-    explicit test_log_listener(const doctest::ContextOptions& /*unused*/)
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
     void report_query(const doctest::QueryData& /*unused*/) override
     {
-        // Any query main() did not catch
-        if(!s_internal_enumeration)
-        {
-            sight::core::log::test_log::discard();
-        }
     }
 
     //------------------------------------------------------------------------------
 
-    void test_run_start() override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_run_end(const doctest::TestRunStats& /*unused*/) override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_case_start(const doctest::TestCaseData& _test_case) override
-    {
-        m_current.store(nullptr);
-        m_case.reset();
-        m_case.emplace(
-            sight::core::log::test_log::case_identity {
-                .suite = _test_case.m_test_suite != nullptr ? _test_case.m_test_suite : "",
-                .name  = _test_case.m_name != nullptr ? _test_case.m_name : "",
-                .file  = _test_case.m_file.c_str(),
-                .line  = _test_case.m_line
-            });
-        m_crash_size = 0;
-        m_current.store(&*m_case);
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_case_reenter(const doctest::TestCaseData& /*unused*/) override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_case_exception(const doctest::TestCaseException& _exception) override
-    {
-        if(_exception.is_crash)
-        {
-            // Kept for test_case_end, which follows at once
-            const auto result = std::format_to_n(
-                m_crash.data(),
-                static_cast<std::ptrdiff_t>(m_crash.size()),
-                "Test case crashed: {}",
-                _exception.error_string.c_str()
-            );
-            m_crash_size = std::min(static_cast<std::size_t>(result.size), m_crash.size());
-        }
-        else
-        {
-            SIGHT_ERROR("Test case threw: " << _exception.error_string.c_str());
-        }
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_case_end(const doctest::CurrentTestCaseStats& _stats) override
-    {
-        std::array<char, 512> buffer {};
-        const auto result = format_result(_stats, buffer);
-
-        if((_stats.failure_flags & doctest::TestCaseFailureReason::Crash) != 0)
-        {
-            // From the crash handler: no lock, no Boost.Log, no allocation, and the case object is left alone
-            if(auto* const current = m_current.exchange(nullptr); current != nullptr)
-            {
-                const auto diagnostic = m_crash_size != 0
-                                        ? std::string_view(m_crash.data(), m_crash_size)
-                                        : std::string_view("Test case crashed");
-                current->finish_after_crash(diagnostic, result);
-            }
-
-            return;
-        }
-
-        m_current.store(nullptr);
-        if(m_case)
-        {
-            m_case->finish(result);
-            m_case.reset();
-        }
-    }
-
-    //------------------------------------------------------------------------------
-
-    void subcase_start(const doctest::SubcaseSignature& /*unused*/) override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void subcase_end() override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void log_assert(const doctest::AssertData& /*unused*/) override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void log_message(const doctest::MessageData& /*unused*/) override
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void test_case_skipped(const doctest::TestCaseData& /*unused*/) override
-    {
-    }
-
-private:
-
-    std::optional<sight::core::log::test_log::case_log> m_case;
-    std::atomic<sight::core::log::test_log::case_log*> m_current {nullptr};
-    std::array<char, 256> m_crash {};
-    std::size_t m_crash_size {0};
-};
-
-DOCTEST_REGISTER_LISTENER("sight_test_log", 1, test_log_listener);
-
-//------------------------------------------------------------------------------
-
-#if SIGHT_IS_GUI_TEST
-
-namespace
-{
-
-struct test_case_id
-{
-    std::string suite;
-    std::string name;
-};
-
-//------------------------------------------------------------------------------
-
-std::vector<test_case_id>& enumerated_cases()
-{
-    static std::vector<test_case_id> s_cases;
-    return s_cases;
-}
-
-/// A reporter that captures the filtered test case list instead of printing it. Registered below
-/// under the name "sight_enumerate" and selected explicitly by supervise() - it is never picked
-/// up by a normal test run, which always uses the "console" default (or whatever --reporters
-/// requests). See https://github.com/doctest/doctest for the IReporter interface.
-struct enumerating_reporter final : public doctest::IReporter
-{
-    explicit enumerating_reporter(const doctest::ContextOptions& /*unused*/)
-    {
-    }
-
-    //------------------------------------------------------------------------------
-
-    void report_query(const doctest::QueryData& _data) override
-    {
-        auto& cases = enumerated_cases();
-        cases.clear();
-        cases.reserve(_data.num_data);
-
-        for(unsigned i = 0 ; i < _data.num_data ; ++i)
-        {
-            const auto* const test_case = _data.data[i];
-            cases.push_back(
-                {
-                    test_case->m_test_suite != nullptr ? test_case->m_test_suite : "",
-                    test_case->m_name != nullptr ? test_case->m_name : ""
-                });
-        }
-    }
-
-    // The remaining IReporter methods are pure virtual and must all be defined, even empty: this
-    // reporter is only ever used for report_query(), through --list-test-cases.
     void test_run_start() override
     {
     }
@@ -821,6 +651,157 @@ struct enumerating_reporter final : public doctest::IReporter
     }
 };
 
+//------------------------------------------------------------------------------
+
+/// Opens one log per test case execution; subcase traversals stay in it.
+///
+/// Doctest starts and ends cases on the runner thread, but its crash handler ends them on the crashing thread, which
+/// may be a worker: that path only uses the atomic pointer and fixed buffers.
+class test_log_listener final : public quiet_reporter
+{
+public:
+
+    explicit test_log_listener(const doctest::ContextOptions& /*unused*/)
+    {
+    }
+
+    //------------------------------------------------------------------------------
+
+    void report_query(const doctest::QueryData& /*unused*/) override
+    {
+        // Any query main() did not catch
+        if(!s_internal_enumeration)
+        {
+            sight::core::log::test_log::discard();
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void test_case_start(const doctest::TestCaseData& _test_case) override
+    {
+        m_current.store(nullptr);
+        m_case.reset();
+        m_case.emplace(
+            sight::core::log::test_log::case_identity {
+                .suite = _test_case.m_test_suite != nullptr ? _test_case.m_test_suite : "",
+                .name  = _test_case.m_name != nullptr ? _test_case.m_name : "",
+                .file  = _test_case.m_file.c_str(),
+                .line  = _test_case.m_line
+            });
+        m_crash_size = 0;
+        m_current.store(&*m_case);
+    }
+
+    //------------------------------------------------------------------------------
+
+    void test_case_exception(const doctest::TestCaseException& _exception) override
+    {
+        if(_exception.is_crash)
+        {
+            // Kept for test_case_end, which follows at once
+            const auto result = std::format_to_n(
+                m_crash.data(),
+                static_cast<std::ptrdiff_t>(m_crash.size()),
+                "Test case crashed: {}",
+                _exception.error_string.c_str()
+            );
+            m_crash_size = std::min(static_cast<std::size_t>(result.size), m_crash.size());
+        }
+        else
+        {
+            SIGHT_ERROR("Test case threw: " << _exception.error_string.c_str());
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void test_case_end(const doctest::CurrentTestCaseStats& _stats) override
+    {
+        std::array<char, 512> buffer {};
+        const auto result = format_result(_stats, buffer);
+
+        if((_stats.failure_flags & doctest::TestCaseFailureReason::Crash) != 0)
+        {
+            // From the crash handler: no lock, no Boost.Log, no allocation, and the case object is left alone
+            if(auto* const current = m_current.exchange(nullptr); current != nullptr)
+            {
+                const auto diagnostic = m_crash_size != 0
+                                        ? std::string_view(m_crash.data(), m_crash_size)
+                                        : std::string_view("Test case crashed");
+                current->finish_after_crash(diagnostic, result);
+            }
+
+            return;
+        }
+
+        m_current.store(nullptr);
+        if(m_case)
+        {
+            m_case->finish(result);
+            m_case.reset();
+        }
+    }
+
+private:
+
+    std::optional<sight::core::log::test_log::case_log> m_case;
+    std::atomic<sight::core::log::test_log::case_log*> m_current {nullptr};
+    std::array<char, 256> m_crash {};
+    std::size_t m_crash_size {0};
+};
+
+DOCTEST_REGISTER_LISTENER("sight_test_log", 1, test_log_listener);
+
+//------------------------------------------------------------------------------
+
+#if SIGHT_IS_GUI_TEST
+
+namespace
+{
+
+struct test_case_id
+{
+    std::string suite;
+    std::string name;
+};
+
+//------------------------------------------------------------------------------
+
+std::vector<test_case_id>& enumerated_cases()
+{
+    static std::vector<test_case_id> s_cases;
+    return s_cases;
+}
+
+/// Keeps the list of the selected test cases instead of printing it. Registered as "sight_enumerate", for supervise()
+/// only: a normal run uses the console reporter, or the ones --reporters asks for.
+struct enumerating_reporter final : public quiet_reporter
+{
+    explicit enumerating_reporter(const doctest::ContextOptions& /*unused*/)
+    {
+    }
+
+    //------------------------------------------------------------------------------
+
+    void report_query(const doctest::QueryData& _data) override
+    {
+        auto& cases = enumerated_cases();
+        cases.clear();
+        cases.reserve(_data.num_data);
+
+        for(unsigned i = 0 ; i < _data.num_data ; ++i)
+        {
+            const auto* const test_case = _data.data[i];
+            cases.push_back(
+                {
+                    test_case->m_test_suite != nullptr ? test_case->m_test_suite : "",
+                    test_case->m_name != nullptr ? test_case->m_name : ""
+                });
+        }
+    }
+};
+
 } // namespace
 
 DOCTEST_REGISTER_REPORTER("sight_enumerate", 0, enumerating_reporter);
@@ -828,48 +809,27 @@ DOCTEST_REGISTER_REPORTER("sight_enumerate", 0, enumerating_reporter);
 namespace
 {
 
-/// True for the well-known doctest command-line flag names that select which test case(s) to
-/// run - the ones sight_doctest_discover_tests() (see cmake/build/doctestAddTests.cmake) passes
-/// as "--test-case=..." "--test-suite=...". A re-exec for one specific scenario must drop these
-/// from the parent's arguments before appending its own, or the child would still see the
-/// parent's (probably absent, i.e. "run everything") filters instead.
-bool is_test_filter_argument(const std::string& _arg)
+/// True for an option that selects test cases: a scenario run again in a child gets its own ones instead.
+bool is_test_filter_argument(std::string_view _arg)
 {
-    static const std::vector<std::string> s_prefixes = {
-        "--test-case=", "-tc=",
-        "--test-case-exclude=", "-tce=",
-        "--test-suite=", "-ts=",
-        "--test-suite-exclude=", "-tse="
+    static constexpr std::array<std::string_view, 8> s_PREFIXES {
+        "--test-case=", "-tc=", "--test-case-exclude=", "-tce=",
+        "--test-suite=", "-ts=", "--test-suite-exclude=", "-tse="
     };
-
-    for(const auto& prefix : s_prefixes)
-    {
-        if(_arg.compare(0, prefix.size(), prefix) == 0)
-        {
-            return true;
-        }
-    }
-
-    return false;
+    return std::ranges::any_of(s_PREFIXES, [_arg](std::string_view _prefix){return _arg.starts_with(_prefix);});
 }
 
 //------------------------------------------------------------------------------
 
-/// Returns argv[1..argc) as a QStringList, with every test-case/test-suite filter removed. All
-/// other arguments (reporters, verbosity, Sight-specific options forwarded by the launcher
-/// script, ...) are preserved so that a supervised child behaves exactly like the parent would
-/// have for that one scenario.
+/// The arguments of this process without its test filters: a supervised child runs like this process, for one case.
 QStringList forwarded_arguments_without_test_filters(int _argc, char** _argv)
 {
     QStringList args;
-
     for(int i = 1 ; i < _argc ; ++i)
     {
-        const std::string arg(_argv[i]);
-
-        if(!is_test_filter_argument(arg))
+        if(!is_test_filter_argument(_argv[i]))
         {
-            args << QString::fromStdString(arg);
+            args << QString::fromUtf8(_argv[i]);
         }
     }
 
@@ -901,20 +861,73 @@ std::wstring finished_event_name(const std::wstring& _desktop_name)
 
 //------------------------------------------------------------------------------
 
-/// Tells the process that started this one, the run on its own desktop or the supervisor, that the scenario has
-/// reported its result: each names its own event in SIGHT_GUI_TEST_FINISHED_EVENT.
-void report_scenario_finished()
+/// The name of the event a test sets when it passed and its process is about to exit.
+std::wstring passed_event_name(const std::wstring& _finished_event_name)
 {
-    const std::wstring name = qEnvironmentVariable("SIGHT_GUI_TEST_FINISHED_EVENT").toStdWString();
+    return _finished_event_name + L"_passed";
+}
+
+//------------------------------------------------------------------------------
+
+/// The events a test process sets for the process that started it: when its test has reported, and when it passed.
+/// The process gets the name of the first one in SIGHT_GUI_TEST_FINISHED_EVENT.
+struct run_events
+{
+    explicit run_events(const std::wstring& _finished_name) :
+        finished(::CreateEventW(nullptr, TRUE, FALSE, _finished_name.c_str())),
+        passed(::CreateEventW(nullptr, TRUE, FALSE, passed_event_name(_finished_name).c_str()))
+    {
+    }
+
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return finished && passed;
+    }
+
+    unique_handle finished;
+    unique_handle passed;
+};
+
+//------------------------------------------------------------------------------
+
+/// The finished event of the process that started this one, the run on its own desktop or the supervisor. Read before
+/// main(): a supervisor then names the events of its own scenarios in the same variable.
+const std::wstring s_parent_event_name = qEnvironmentVariable("SIGHT_GUI_TEST_FINISHED_EVENT").toStdWString();
+
+//------------------------------------------------------------------------------
+
+/// Sets an event of the process that started this one, if there is one.
+void set_event_of_parent(bool _passed)
+{
+    const std::wstring& name = s_parent_event_name;
     if(name.empty())
     {
         return;
     }
 
-    if(HANDLE const finished = ::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()); finished != nullptr)
+    const std::wstring event_name = _passed ? passed_event_name(name) : name;
+    if(const unique_handle event(::OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name.c_str())); event)
     {
-        ::SetEvent(finished);
-        ::CloseHandle(finished);
+        ::SetEvent(event.get());
+    }
+}
+
+//------------------------------------------------------------------------------
+
+/// Tells the process that started this one that the scenario has reported its result.
+void report_scenario_finished()
+{
+    set_event_of_parent(false);
+}
+
+//------------------------------------------------------------------------------
+
+/// Tells the process that started this one that the test passed. Only the exit of the process remains to do.
+void report_scenario_result(int _result)
+{
+    if(_result == EXIT_SUCCESS)
+    {
+        set_event_of_parent(true);
     }
 }
 
@@ -957,19 +970,238 @@ std::string write_run_dump(const PROCESS_INFORMATION& _process)
 
 //------------------------------------------------------------------------------
 
-/// Waits for a run, which ends at most one grace period after its scenario has reported. Windows has held a finished
-/// process forever in ExitProcess, unkillable: it is not waited for after that.
-int wait_for_the_run(const PROCESS_INFORMATION& _process, HANDLE _finished)
+/// A piece of code in memory: a DLL, or a function.
+struct code_range
 {
-    const std::array handles {_process.hProcess, _finished};
+    DWORD64 begin {0};
+    DWORD64 end {0};
+
+    [[nodiscard]] bool contains(DWORD64 _address) const noexcept
+    {
+        return _address >= begin && _address < end;
+    }
+};
+
+//------------------------------------------------------------------------------
+
+/// A DLL of this process: where it is in memory, and its entry point, which Windows calls to load and unload it.
+struct module_code
+{
+    code_range code;
+    DWORD64 entry {0};
+};
+
+//------------------------------------------------------------------------------
+
+module_code code_of(const wchar_t* _name)
+{
+    MODULEINFO info {};
+    const HMODULE module = ::GetModuleHandleW(_name);
+    if(module == nullptr || ::GetModuleInformation(::GetCurrentProcess(), module, &info, sizeof(info)) == FALSE)
+    {
+        return {};
+    }
+
+    const auto begin = reinterpret_cast<DWORD64>(info.lpBaseOfDll);
+    return {
+        .code  = {.begin = begin, .end = begin + info.SizeOfImage},
+        .entry = reinterpret_cast<DWORD64>(info.EntryPoint)
+    };
+}
+
+//------------------------------------------------------------------------------
+
+/// The function an address of this process is in, as the unwind data of its DLL tells it.
+code_range function_at(DWORD64 _address)
+{
+    DWORD64 base      = 0;
+    const auto* entry = _address != 0 ? ::RtlLookupFunctionEntry(_address, &base, nullptr) : nullptr;
+    return entry != nullptr ? code_range {.begin = base + entry->BeginAddress, .end = base + entry->EndAddress}
+                            : code_range {};
+}
+
+//------------------------------------------------------------------------------
+
+/// Reads the call stacks of the threads of another process. It loads no debug symbols: to walk a stack, dbghelp only
+/// needs the list of the DLLs of the process.
+///
+/// It recognizes the code of Windows by its addresses in this process: Windows loads ntdll and KERNELBASE at the same
+/// address in every process, which the constructor checks.
+class stack_reader final
+{
+public:
+
+    explicit stack_reader(HANDLE _process) :
+        m_process(_process)
+    {
+        ::SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS);
+
+        // An empty search path, so that _NT_SYMBOL_PATH never makes it download symbols from the Internet.
+        m_initialized = ::SymInitializeW(m_process, L"", TRUE) != FALSE;
+
+        const auto same_place = [this](const module_code& _module)
+                                {
+                                    const DWORD64 base = _module.code.begin;
+                                    return base != 0 && ::SymGetModuleBase64(m_process, base) == base;
+                                };
+        m_ready = m_initialized && m_exit.begin != 0 && m_kernelbase.entry != 0 && same_place(m_ntdll)
+                  && same_place(m_kernelbase);
+    }
+
+    ~stack_reader()
+    {
+        if(m_initialized)
+        {
+            ::SymCleanup(m_process);
+        }
+    }
+
+    stack_reader(const stack_reader&)            = delete;
+    stack_reader(stack_reader&&)                 = delete;
+    stack_reader& operator=(const stack_reader&) = delete;
+    stack_reader& operator=(stack_reader&&)      = delete;
+
+    //------------------------------------------------------------------------------
+
+    /// True when a paused thread waits in the detach of KERNELBASE while its process exits: from the top of its stack,
+    /// only functions of ntdll and KERNELBASE, among them the DLL entry point of KERNELBASE, then the exit.
+    bool waits_in_windows_exit(HANDLE _thread)
+    {
+#ifdef _M_X64
+        CONTEXT context {};
+        context.ContextFlags = CONTEXT_FULL;
+        if(!m_ready || ::GetThreadContext(_thread, &context) == FALSE)
+        {
+            return false;
+        }
+
+        STACKFRAME64 frame {};
+        frame.AddrPC    = {.Offset = context.Rip, .Segment = 0, .Mode = AddrModeFlat};
+        frame.AddrStack = {.Offset = context.Rsp, .Segment = 0, .Mode = AddrModeFlat};
+        frame.AddrFrame = {.Offset = context.Rbp, .Segment = 0, .Mode = AddrModeFlat};
+
+        // Go down the stack, at most 256 steps in case it is damaged, until the exit. Any other DLL on the way, even
+        // one of the system directory such as a driver or the C runtime, is not Windows holding its own exit.
+        bool in_kernelbase_detach = false;
+        constexpr int max_frames  = 256;
+        for(int i = 0 ; i < max_frames && next_frame(_thread, frame, context) ; ++i)
+        {
+            const DWORD64 address = frame.AddrPC.Offset;
+            if(m_exit.contains(address))
+            {
+                return in_kernelbase_detach;
+            }
+
+            if(!m_ntdll.code.contains(address) && !m_kernelbase.code.contains(address))
+            {
+                return false;
+            }
+
+            in_kernelbase_detach = in_kernelbase_detach || function_at(address).begin == m_kernelbase.entry;
+        }
+#endif
+        return false;
+    }
+
+private:
+
+#ifdef _M_X64
+    /// Goes one step down the stack of a thread. False at its end, or when it cannot be read.
+    bool next_frame(HANDLE _thread, STACKFRAME64& _frame, CONTEXT& _context) const
+    {
+        return ::StackWalk64(
+            IMAGE_FILE_MACHINE_AMD64,
+            m_process,
+            _thread,
+            &_frame,
+            &_context,
+            nullptr,
+            ::SymFunctionTableAccess64,
+            ::SymGetModuleBase64,
+            nullptr
+        ) != FALSE
+               && _frame.AddrPC.Offset != 0;
+    }
+#endif
+
+    HANDLE m_process {nullptr};
+    module_code m_ntdll {code_of(L"ntdll.dll")};
+    module_code m_kernelbase {code_of(L"kernelbase.dll")};
+    code_range m_exit {
+        function_at(reinterpret_cast<DWORD64>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlExitUserProcess")))
+    };
+    bool m_initialized {false};
+    bool m_ready {false};
+};
+
+//------------------------------------------------------------------------------
+
+/// True when every thread of a process waits in the detach of KERNELBASE while the process exits: the code of the test
+/// is done, and only Windows still runs, as its telemetry does in Windows 11 build 26300 (sight#1508). A single thread
+/// anywhere else is enough to say no, and so is a stack that cannot be read.
+bool waits_in_windows_exit(const PROCESS_INFORMATION& _process)
+{
+    stack_reader reader(_process.hProcess);
+    const unique_handle snapshot(::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+    if(snapshot.get() == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+
+    // Read the stack of each thread of that process, paused meanwhile, until one says no.
+    bool some = false;
+    bool all  = true;
+    THREADENTRY32 entry {};
+    entry.dwSize = sizeof(entry);
+    for(BOOL found = ::Thread32First(snapshot.get(), &entry) ; found != FALSE && all ;
+        found = ::Thread32Next(snapshot.get(), &entry))
+    {
+        if(entry.th32OwnerProcessID == _process.dwProcessId)
+        {
+            constexpr DWORD access = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION;
+            const unique_handle thread(::OpenThread(access, FALSE, entry.th32ThreadID));
+            const bool paused = thread && ::SuspendThread(thread.get()) != static_cast<DWORD>(-1);
+            some = true;
+            all  = paused && reader.waits_in_windows_exit(thread.get());
+            if(paused)
+            {
+                ::ResumeThread(thread.get());
+            }
+        }
+    }
+
+    // A list that stopped on an error, not at its end, may have left a thread out.
+    return some && all && ::GetLastError() == ERROR_NO_MORE_FILES;
+}
+
+//------------------------------------------------------------------------------
+
+/// Waits for a test process. Once the test has reported, the process gets a grace period to exit; after that, it is
+/// stopped, since Windows can keep a process stuck in ExitProcess forever.
+int wait_for_the_run(const PROCESS_INFORMATION& _process, const run_events& _events)
+{
+    const std::array handles {_process.hProcess, _events.finished.get()};
     const DWORD first = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE);
     if(first == WAIT_OBJECT_0 + 1)
     {
         const auto grace = std::chrono::duration_cast<std::chrono::milliseconds>(exit_grace());
         if(::WaitForSingleObject(_process.hProcess, static_cast<DWORD>(grace.count())) == WAIT_TIMEOUT)
         {
+            const std::string dump = write_run_dump(_process);
+
+            // The test passed and only Windows is stuck in the exit (sight#1508): keep the success. If the
+            // application is the one that blocks, or the test failed, this is a failure.
+            const bool passed = ::WaitForSingleObject(_events.passed.get(), 0) == WAIT_OBJECT_0;
+            if(passed && waits_in_windows_exit(_process))
+            {
+                std::cerr << "[sight] scenario passed, then Windows held its process in its own exit for "
+                          << exit_grace().count() << " s; ended it, " << dump << std::endl;
+                ::TerminateProcess(_process.hProcess, EXIT_SUCCESS);
+                return EXIT_SUCCESS;
+            }
+
             std::cerr << "[sight] scenario finished, process did not exit within " << exit_grace().count() << " s; "
-                      << write_run_dump(_process) << std::endl;
+                      << dump << std::endl;
             ::TerminateProcess(_process.hProcess, EXIT_FAILURE);
             return EXIT_FAILURE;
         }
@@ -987,10 +1219,10 @@ int wait_for_the_run(const PROCESS_INFORMATION& _process, HANDLE _finished)
 int run_supervised_scenario(const QString& _program, const QStringList& _arguments, std::size_t _index)
 {
     const std::wstring name = std::format(L"sight_gui_test_{}_{}_finished", ::GetCurrentProcessId(), _index);
-    HANDLE const finished   = ::CreateEventW(nullptr, TRUE, FALSE, name.c_str());
-    if(finished == nullptr)
+    const run_events events(name);
+    if(!events.valid())
     {
-        std::cerr << "[sight] could not create the finished event of a scenario (error " << ::GetLastError() << ")"
+        std::cerr << "[sight] could not create the events of a scenario (error " << ::GetLastError() << ")"
                   << std::endl;
         return EXIT_FAILURE;
     }
@@ -1000,35 +1232,32 @@ int run_supervised_scenario(const QString& _program, const QStringList& _argumen
     QProcess scenario;
     scenario.setProcessChannelMode(QProcess::ForwardedChannels);
     scenario.start(_program, _arguments);
-    int result = EXIT_FAILURE;
     if(!scenario.waitForStarted(-1))
     {
         std::cerr << "[sight] could not start a scenario: " << scenario.errorString().toStdString() << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    PROCESS_INFORMATION process {};
+    process.dwProcessId = static_cast<DWORD>(scenario.processId());
+    process.hProcess    = ::OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_TERMINATE,
+        FALSE,
+        process.dwProcessId
+    );
+    const unique_handle watched(process.hProcess);
+    int result = EXIT_FAILURE;
+    if(watched)
+    {
+        result = wait_for_the_run(process, events);
     }
     else
     {
-        PROCESS_INFORMATION process {};
-        process.dwProcessId = static_cast<DWORD>(scenario.processId());
-        process.hProcess    = ::OpenProcess(
-            SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_TERMINATE,
-            FALSE,
-            process.dwProcessId
-        );
-        if(process.hProcess == nullptr)
-        {
-            std::cerr << "[sight] could not watch a scenario (error " << ::GetLastError() << ")" << std::endl;
-            scenario.kill();
-        }
-        else
-        {
-            result = wait_for_the_run(process, finished);
-            ::CloseHandle(process.hProcess);
-        }
-
-        scenario.waitForFinished();
+        std::cerr << "[sight] could not watch a scenario (error " << ::GetLastError() << ")" << std::endl;
+        scenario.kill();
     }
 
-    ::CloseHandle(finished);
+    scenario.waitForFinished();
     return result;
 }
 #else
@@ -1058,9 +1287,14 @@ void report_scenario_finished()
             std::_Exit(EXIT_FAILURE);
         }).detach();
 }
-#endif
 
 //------------------------------------------------------------------------------
+
+/// On Linux, no other process watches the test process: nothing to tell.
+void report_scenario_result(int /*_result*/)
+{
+}
+#endif
 
 //------------------------------------------------------------------------------
 
@@ -1098,42 +1332,35 @@ std::optional<int> run_on_own_desktop()
     }
 
     const std::wstring name = desktop_name(::GetCurrentProcessId());
-    HDESK const desktop     = ::CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-    if(desktop == nullptr)
+    const std::unique_ptr<std::remove_pointer_t<HDESK>, decltype(&::CloseDesktop)> desktop(
+        ::CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr),
+        &::CloseDesktop
+    );
+    if(!desktop)
     {
         return fail("could not create a desktop");
     }
 
     // A CTest timeout kills this process only: the job takes the run down with it, so nothing is left behind.
-    HANDLE const job = ::CreateJobObjectW(nullptr, nullptr);
+    const unique_handle job(::CreateJobObjectW(nullptr, nullptr));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if(job == nullptr
-       || ::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) == FALSE)
+    if(!job
+       || ::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) == FALSE)
     {
-        const int result = fail("could not create a job");
-        if(job != nullptr)
-        {
-            ::CloseHandle(job);
-        }
+        return fail("could not create a job");
+    }
 
-        ::CloseDesktop(desktop);
-        return result;
+    // The run tells when its scenario has reported, so a process that then never exits is not a bare CTest timeout.
+    const run_events events(finished_event_name(name));
+    if(!events.valid())
+    {
+        return fail("could not create its events");
     }
 
     qputenv("SIGHT_GUI_TEST_DESKTOP", QString::fromStdWString(name).toUtf8());
     qputenv("SIGHT_TEST_PARENT", QByteArray::fromStdString(sight::core::log::test_log::execution_id()));
     qputenv("SIGHT_GUI_TEST_FINISHED_EVENT", QString::fromStdWString(finished_event_name(name)).toUtf8());
-
-    // The run tells when its scenario has reported, so a process that then never exits is not a bare CTest timeout.
-    HANDLE const finished = ::CreateEventW(nullptr, TRUE, FALSE, finished_event_name(name).c_str());
-    if(finished == nullptr)
-    {
-        const int result = fail("could not create its finished event");
-        ::CloseHandle(job);
-        ::CloseDesktop(desktop);
-        return result;
-    }
 
     std::wstring desktop_path = std::wstring(station.data()) + L"\\" + name;
     std::wstring command_line = ::GetCommandLineW();
@@ -1145,7 +1372,6 @@ std::optional<int> run_on_own_desktop()
     startup.hStdOutput = ::GetStdHandle(STD_OUTPUT_HANDLE);
     startup.hStdError  = ::GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION process {};
-    int result = EXIT_FAILURE;
     if(::CreateProcessW(
            nullptr,
            command_line.data(),
@@ -1159,101 +1385,62 @@ std::optional<int> run_on_own_desktop()
            &process
        ) == FALSE)
     {
-        result = fail("could not start the run on its desktop");
+        return fail("could not start the run on its desktop");
     }
-    else
+
+    const unique_handle run(process.hProcess);
+    const unique_handle run_thread(process.hThread);
+    if(::AssignProcessToJobObject(job.get(), process.hProcess) == FALSE)
     {
-        if(::AssignProcessToJobObject(job, process.hProcess) == FALSE)
-        {
-            result = fail("could not attach the run to its job");
-            ::TerminateProcess(process.hProcess, EXIT_FAILURE);
-        }
-        else
-        {
-            ::ResumeThread(process.hThread);
-            sight::core::log::test_log::phase("own desktop run begin");
-            result = wait_for_the_run(process, finished);
-            sight::core::log::test_log::phase(std::format("own desktop run end exit={}", result));
-        }
-
-        ::CloseHandle(process.hThread);
-        ::CloseHandle(process.hProcess);
+        const int result = fail("could not attach the run to its job");
+        ::TerminateProcess(process.hProcess, EXIT_FAILURE);
+        return result;
     }
 
-    ::CloseHandle(finished);
-    ::CloseHandle(job);
-    ::CloseDesktop(desktop);
+    ::ResumeThread(process.hThread);
+    sight::core::log::test_log::phase("own desktop run begin");
+    const int result = wait_for_the_run(process, events);
+    sight::core::log::test_log::phase(std::format("own desktop run end exit={}", result));
     return result;
 }
 #endif
 
 //------------------------------------------------------------------------------
 
-/// Re-executes this binary once per test case matching the command-line filters, and aggregates
-/// the results. This is what lets a bare "./some_uit" (no filter, i.e. every scenario) work at
-/// all: a GUI scenario owns a QApplication and a Sight profile lifecycle, and two of those in a
-/// single process crash, so more than one scenario per process is not possible here.
-/// @return the process exit code, or std::nullopt when supervision does not apply (0 or 1
-///         matching test case) and the caller must run doctest in-process as usual - this is
-///         always the path taken under CTest, since sight_doctest_discover_tests() always passes
-///         an exact "--test-case=X --test-suite=Y" pair.
+/// Runs this binary again once per selected test case, and sums up the results: a GUI scenario owns a QApplication
+/// and a profile, and two of them cannot live in one process. This lets "./some_uit" run every scenario.
+/// @return the exit code, or std::nullopt when at most one case is selected and runs in this process, as under CTest,
+///         which always selects one case.
 std::optional<int> supervise(int _argc, char** _argv)
 {
-    // A child re-executed by this very function already runs exactly one test case: never
-    // recurse. SIGHT_GUI_TEST_NO_SUPERVISOR is the escape hatch for running a single scenario
-    // under a debugger without the supervisor getting in the way (it never needs to, since a
-    // single explicit --test-case already disables supervision below, but this makes the intent
-    // explicit and future-proof).
+    // A child already runs one case. SIGHT_GUI_TEST_NO_SUPERVISOR runs every case in this process, for a debugger.
     if(qEnvironmentVariableIsSet("SIGHT_GUI_TEST_CHILD") || qEnvironmentVariableIsSet("SIGHT_GUI_TEST_NO_SUPERVISOR"))
     {
         return std::nullopt;
     }
 
-    // Ask doctest which test cases match the command-line filters, without running any of them.
-    //
-    // This must be built as a real argv array and parsed through applyCommandLine(), exactly as
-    // if it had been typed on a command line: Context::setOption("list-test-cases", true)
-    // synthesizes "-list-test-cases=true", which doctest's flag matcher rejects (it requires an
-    // exact match, with nothing after the flag name) - list_test_cases then silently stays false,
-    // and this "enumeration" pass actually **runs** the scenario for real instead of just listing
-    // it, immediately followed by the real run below: two application lifecycles in one process,
-    // which crashes. The original arguments are
-    // forwarded so a user-provided filter (e.g. "--test-case=load_*") is honored by the
-    // enumeration too; --list-test-cases, --reporters and --no-intro are appended last since
-    // doctest resolves a repeated option from the last occurrence backwards.
+    // List the selected cases without running them. The options go through applyCommandLine(), as typed:
+    // setOption("list-test-cases", true) is not recognized, and the cases would really run. They come last, since
+    // doctest reads a repeated option from its last occurrence.
     {
-        std::vector<std::string> enumeration_args_storage(_argv, _argv + _argc);
-        enumeration_args_storage.emplace_back("--list-test-cases");
-        enumeration_args_storage.emplace_back("--reporters=sight_enumerate");
-        enumeration_args_storage.emplace_back("--no-intro");
-
-        std::vector<char*> enumeration_argv;
-        enumeration_argv.reserve(enumeration_args_storage.size());
-        for(auto& arg : enumeration_args_storage)
-        {
-            enumeration_argv.push_back(arg.data());
-        }
+        const std::array<const char*, 3> listing {"--list-test-cases", "--reporters=sight_enumerate", "--no-intro"};
+        std::vector<const char*> arguments(_argv, _argv + _argc);
+        arguments.insert(arguments.end(), listing.begin(), listing.end());
 
         doctest::Context enumeration;
-        enumeration.applyCommandLine(static_cast<int>(enumeration_argv.size()), enumeration_argv.data());
+        enumeration.applyCommandLine(static_cast<int>(arguments.size()), arguments.data());
         s_internal_enumeration = true;
         enumeration.run();
         s_internal_enumeration = false;
     }
 
     const auto cases = enumerated_cases();
-
-    // Zero or one matching case: nothing to supervise, the normal in-process path below handles
-    // it (including doctest's own "no tests matched" diagnostics for the zero case). This is
-    // always what CTest hits, since it always passes an exact suite/case pair.
     if(cases.size() <= 1)
     {
         return std::nullopt;
     }
 
-    // program_location() resolves to the real executable (the .bin on Linux, the .exe on
-    // Windows), not the launcher script: children inherit the DISPLAY (or, on Windows, the PATH)
-    // that the parent's own launcher already set up, instead of each starting a redundant one.
+    // The real executable, not its launcher script: children inherit the display and the PATH it set up.
     const auto self = QString::fromStdString(boost::dll::program_location().string());
 
     const QStringList base_args = forwarded_arguments_without_test_filters(_argc, _argv);
@@ -1310,36 +1497,6 @@ std::optional<int> supervise(int _argc, char** _argv)
 
 //------------------------------------------------------------------------------
 
-static void init_runtime()
-{
-    // This variable is set when configuring this file in the fw_test() CMake macro
-    static const std::string s_MODULE_NAME = "@TESTED_MODULE@"; // NOLINT(readability-redundant-string-init)
-    if(!s_MODULE_NAME.empty())
-    {
-        SIGHT_INFO("Automatic loading of module '" + s_MODULE_NAME + "'");
-        sight::core::runtime::init();
-        const auto lib_location = boost::dll::this_line_location().parent_path().parent_path() / "@TESTED_MODULE_PATH@";
-        sight::core::runtime::add_modules(lib_location.string());
-        sight::core::runtime::load_module(s_MODULE_NAME);
-        sight::core::log::test_log::phase("runtime initialized");
-    }
-}
-
-//------------------------------------------------------------------------------
-
-static void shutdown_runtime()
-{
-    // This variable is set when configuring this file in the fw_test() CMake macro
-    static const std::string s_MODULE_NAME = "@TESTED_MODULE@"; // NOLINT(readability-redundant-string-init)
-    if(!s_MODULE_NAME.empty())
-    {
-        sight::core::runtime::shutdown();
-        sight::core::log::test_log::phase("runtime shut down");
-    }
-}
-
-//------------------------------------------------------------------------------
-
 /// True for help, version, count, list and no-run options, as parsed by Doctest. Unlike Context::shouldExit(), false
 /// for --exit alone, which still runs the tests, and true for --no-run, which runs none.
 static bool is_query(int _argc, char** _argv)
@@ -1374,16 +1531,22 @@ static int check_test_logs(int _result)
 
 //------------------------------------------------------------------------------
 
-/// Initializes the runtime of the tested module, and shuts it down on every return path.
+/// Loads the module a test is for, named by sight_generic_test(), and unloads it on every return path.
 class runtime_scope final
 {
 public:
 
     explicit runtime_scope(bool _enabled)
     {
-        if(_enabled)
+        static constexpr std::string_view s_MODULE = "@TESTED_MODULE@";
+        if(_enabled && !s_MODULE.empty())
         {
-            init_runtime();
+            SIGHT_INFO("Automatic loading of module '" << s_MODULE << "'");
+            sight::core::runtime::init();
+            const auto modules = boost::dll::this_line_location().parent_path().parent_path() / "@TESTED_MODULE_PATH@";
+            sight::core::runtime::add_modules(modules.string());
+            sight::core::runtime::load_module(std::string(s_MODULE));
+            sight::core::log::test_log::phase("runtime initialized");
             m_initialized = true;
         }
     }
@@ -1394,7 +1557,8 @@ public:
         {
             try
             {
-                shutdown_runtime();
+                sight::core::runtime::shutdown();
+                sight::core::log::test_log::phase("runtime shut down");
             }
             catch(const std::exception& e)
             {
@@ -1472,7 +1636,7 @@ int main(int argc, char** argv)
     if(!query)
     {
 #ifdef WIN32
-        if(const auto isolated = run_on_own_desktop(); isolated.has_value())
+        if(const auto isolated = run_on_own_desktop(); isolated)
         {
             const int result = check_test_logs(*isolated);
             test_log::phase(std::format("main returned {}", result));
@@ -1480,9 +1644,12 @@ int main(int argc, char** argv)
         }
 #endif
 
-        if(const auto supervised = supervise(argc, argv); supervised.has_value())
+        if(const auto supervised = supervise(argc, argv); supervised)
         {
+            // A supervisor is watched like a scenario: it reports, then gets a grace period to exit.
             const int result = check_test_logs(*supervised);
+            report_scenario_finished();
+            report_scenario_result(result);
             test_log::phase(std::format("main returned {}", result));
             return result;
         }
@@ -1505,6 +1672,9 @@ int main(int argc, char** argv)
     if(!query)
     {
         result = check_test_logs(result);
+#if SIGHT_IS_GUI_TEST
+        report_scenario_result(result);
+#endif
     }
 
     test_log::phase(std::format("main returned {}", result));
