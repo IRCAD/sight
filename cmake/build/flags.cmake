@@ -249,38 +249,73 @@ endif()
 
 if(NOT TARGET coverage)
     if(SIGHT_ENABLE_COVERAGE)
-        add_compile_options("$<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:--coverage>")
-        add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:--coverage>")
-        add_link_options("$<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:--coverage>")
-        add_link_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:--coverage>")
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                message(FATAL_ERROR "Clang coverage requires Linux.")
+            endif()
 
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            string(REGEX MATCH "^[0-9]+" llvm_version "${CMAKE_CXX_COMPILER_VERSION}")
+            find_program(SIGHT_LLVM_PROFDATA NAMES llvm-profdata-${llvm_version} llvm-profdata REQUIRED)
+            find_program(SIGHT_LLVM_COV NAMES llvm-cov-${llvm_version} llvm-cov REQUIRED)
+            find_program(SIGHT_LCOV_COBERTURA NAMES lcov_cobertura REQUIRED)
+            mark_as_advanced(SIGHT_LLVM_PROFDATA SIGHT_LLVM_COV SIGHT_LCOV_COBERTURA)
+            unset(llvm_version)
+
+            # Use one profile per process and instrumented binary, including loaded modules.
+            set(coverage_profiles "${CMAKE_BINARY_DIR}/coverage-profiles")
+            add_compile_options(
+                "$<$<COMPILE_LANG_AND_ID:C,Clang>:-fprofile-instr-generate=${coverage_profiles}/%p-%m.profraw>"
+                "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:-fprofile-instr-generate=${coverage_profiles}/%p-%m.profraw>"
+                "$<$<COMPILE_LANG_AND_ID:C,Clang>:-fcoverage-mapping;-fprofile-update=atomic>"
+                "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:-fcoverage-mapping;-fprofile-update=atomic>"
+            )
+            add_link_options(
+                "$<$<LINK_LANG_AND_ID:C,Clang>:-fprofile-instr-generate>"
+                "$<$<LINK_LANG_AND_ID:CXX,Clang>:-fprofile-instr-generate>"
+            )
+            add_custom_target(
+                coverage
+                COMMAND
+                    sh "${CMAKE_CURRENT_LIST_DIR}/coverage_llvm.sh" "${coverage_profiles}" "${SIGHT_LLVM_PROFDATA}"
+                    "${SIGHT_LLVM_COV}" "${SIGHT_LCOV_COBERTURA}" "${CMAKE_OBJDUMP}"
+                    "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}" "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}"
+                    "${CMAKE_SOURCE_DIR}"
+                WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                COMMENT "Generating coverage reports..."
+                VERBATIM
+            )
+            unset(coverage_profiles)
+        elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            add_compile_options("$<$<COMPILE_LANG_AND_ID:C,GNU>:--coverage>")
+            add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:--coverage>")
+            add_link_options("$<$<LINK_LANG_AND_ID:C,GNU>:--coverage>")
+            add_link_options("$<$<LINK_LANG_AND_ID:CXX,GNU>:--coverage>")
             link_libraries(gcov)
-        endif()
 
-        string(
-            CONCAT coverage_script
-                   # --merge-lines: gcovr >= 8.4 counts each template instance separately
-                   "gcovr -j $LINUX_PARALLEL_BUILDS -r .. --merge-lines --filter ../lib --filter ../module "
-                   "--exclude '.*test.*' "
-                   "--exclude-noncode-lines --html --html-details coverage/index.html --html-theme github.dark-blue "
-                   "--xml coverage/cobertura-coverage.xml --print-summary "
-                   # suspicious hits are sometimes generated from big multithreaded tests
-                   "--gcov-ignore-parse-errors=suspicious_hits.warn ."
-                   "| grep lines"
-                   [=[| sed -sE 's/.* \((.*) out of (.*)\)/\1\/\2/']=]
-                   "| xargs -i echo 'scale=4;a={}*100;scale=2;a/1'"
-                   "| bc"
-                   "| xargs -i echo 'lines: {}%'"
-        )
-        add_custom_target(
-            coverage
-            COMMAND mkdir -p coverage
-            COMMAND sh -c "${coverage_script}"
-            COMMENT "Generating coverage reports..."
-            VERBATIM
-        )
-        unset(coverage_script)
+            string(
+                CONCAT coverage_script
+                       "summary=$(gcovr -j \"\${LINUX_PARALLEL_BUILDS:-1}\" -r .. "
+                       # --merge-lines: gcovr >= 8.4 counts each template instance separately
+                       "--merge-lines --filter ../lib --filter ../module --exclude '.*test.*' "
+                       "--html --html-details coverage/index.html --html-theme github.dark-blue "
+                       "--xml coverage/cobertura-coverage.xml --print-summary --exclude-noncode-lines "
+                       # Suspicious hits are sometimes generated from big multithreaded tests.
+                       "--gcov-ignore-parse-errors=suspicious_hits.warn .) || exit $?; "
+                       [=[printf '%s\n' "$summary" | grep '^lines:']=]
+                       [=[| sed -sE 's/.* \((.*) out of (.*)\)/\1\/\2/']=]
+                       "| xargs -i echo 'scale=4;a={}*100;scale=2;a/1'"
+                       "| bc"
+                       "| xargs -i echo 'lines: {}%'"
+            )
+            add_custom_target(
+                coverage
+                COMMAND mkdir -p coverage
+                COMMAND sh -c "${coverage_script}"
+                COMMENT "Generating coverage reports..."
+                VERBATIM
+            )
+            unset(coverage_script)
+        endif()
     elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         add_custom_target(
             coverage

@@ -444,6 +444,17 @@ macro(sight_generic_test SIGHT_TARGET)
         ${${SIGHT_TARGET}_RC_FILES} ${${SIGHT_TARGET}_CMAKE_FILES} ${${SIGHT_TARGET}_PCH_LIB}
     )
 
+    if(SIGHT_ENABLE_COVERAGE)
+        # GCC matches the file defining each function, including functions defined in headers.
+        string(REGEX REPLACE [=[([][.^$*+?(){}|\\])]=] [=[\\\1]=] test_source_dir_regex "${CMAKE_CURRENT_SOURCE_DIR}")
+        # A relative include can leave the test directory through a parent component.
+        set(test_coverage_exclude "^${test_source_dir_regex}/([^./][^/]*/)*[^/]+$|(^|/)doctest_main[.]cpp$")
+        target_compile_options(
+            ${SIGHT_TARGET}
+            PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fprofile-exclude-files=${test_coverage_exclude}>"
+        )
+    endif()
+
     if(WIN32)
         # The export alone is needed, not an import library
         target_link_options(${SIGHT_TARGET} PRIVATE /NOIMPLIB /NOEXP)

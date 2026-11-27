@@ -10,10 +10,10 @@ variables:
 
 include:
     - project: "sight/sight-gitlab"
-      ref: "c2874a82e98b43e21da77c34cb18f778ba989643"
+      ref: "960b6b8ed90671c38149a92b5e603ce4b110dab6"
       file: "/.templates/deploy.yml"
     - project: "sight/sight-gitlab"
-      ref: "c2874a82e98b43e21da77c34cb18f778ba989643"
+      ref: "960b6b8ed90671c38149a92b5e603ce4b110dab6"
       file: "/.templates/build.yml"
 
 lint:ubuntu-26.04:
@@ -24,6 +24,7 @@ lint:ubuntu-26.04:
     tags:
         - linux-power-runner
 
+# cspell: ignore xvfb glxinfo
 .build_linux_job:
     extends: .build_linux
     needs:
@@ -90,13 +91,14 @@ lint:ubuntu-26.04:
               done
             fi
 
-build:ubuntu-26.04-debug-gcc:
+build:ubuntu-26.04-debug-clang:
     extends: .build_linux_job
     variables:
         BUILD_TYPE: "Debug"
         SIGHT_BUILD_SDK: "ON"
-        CC: "gcc"
-        CXX: "g++"
+        SIGHT_BUILD_DOC: "ON"
+        CC: "clang"
+        CXX: "clang++"
     rules:
         - !reference [.sight_rules, ready_merge_request]
         - !reference [.sight_rules, main_branches]
@@ -114,26 +116,14 @@ build:ubuntu-26.04-release-gcc:
         - !reference [.sight_rules, ready_merge_request]
         - !reference [.sight_rules, main_branches]
 
-build:ubuntu-26.04-RelWithDebInfo-clang:
-    extends: .build_linux_job
-    variables:
-        BUILD_TYPE: "RelWithDebInfo"
-        SIGHT_IGNORE_UNSTABLE_TESTS: 1
-        SIGHT_BUILD_DOC: "ON"
-        CC: "clang"
-        CXX: "clang++"
-    rules:
-        - !reference [.sight_rules, ready_merge_request]
-        - !reference [.sight_rules, main_branches]
-
-build:ubuntu-26.04-coverage-gcc:
+build:ubuntu-26.04-coverage-clang:
     extends: .build_linux_job
     variables:
         BUILD_TYPE: "RelWithDebInfo"
         ENABLE_COVERAGE: "ON"
         SIGHT_IGNORE_UNSTABLE_TESTS: 1
-        CC: "gcc"
-        CXX: "g++"
+        CC: "clang"
+        CXX: "clang++"
     rules:
         # Keep an explicit merge request rule in the project's root CI file.
         - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
@@ -155,7 +145,7 @@ build:ubuntu-24.04-release-gcc:
 deploy-test:linux-debug:
     extends: .linux_deploy_test
     needs:
-        - job: build:ubuntu-26.04-debug-gcc
+        - job: build:ubuntu-26.04-debug-clang
           artifacts: true
     variables:
         BUILD_TYPE: "Debug"
@@ -167,7 +157,7 @@ deploy-test:linux-debug:
 deploy:linux-debug:
     extends: .linux_deploy
     needs:
-        - job: build:ubuntu-26.04-debug-gcc
+        - job: build:ubuntu-26.04-debug-clang
           artifacts: true
         - job: deploy-test:linux-debug
     variables:
@@ -399,7 +389,7 @@ deploy:apps-windows-release:
 
 deploy:linux-coverage-analysis:
     needs:
-        - job: build:ubuntu-26.04-coverage-gcc
+        - job: build:ubuntu-26.04-coverage-clang
           artifacts: true
     image: "${COVERAGE_IMAGE}"
     variables:
@@ -425,8 +415,8 @@ pages:
     image: "${SIGHT_UBUNTU_26_IMAGE}"
     stage: deploy
     needs:
-        - job: build:ubuntu-26.04-RelWithDebInfo-clang
-        - job: build:ubuntu-26.04-coverage-gcc
+        - job: build:ubuntu-26.04-debug-clang
+        - job: build:ubuntu-26.04-coverage-clang
           artifacts: true
     script:
         - mv .build/Documentation/Doxygen/html/ public/

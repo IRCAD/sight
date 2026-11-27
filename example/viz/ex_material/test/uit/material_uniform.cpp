@@ -38,11 +38,10 @@ SIGHT_GUI_TEST_CASE("material_uniform")
     {
         ui.choose_file(sight::utest_data::dir() / "sight/mesh/vtk/sphere.vtk", "VTK Legacy Files(.vtk) (*.vtk)");
     });
-    // Mesa, on the Linux CI images, draws the ghost material up to 32 levels away from the reference, which NVIDIA
-    // matches. Another state, without the model or with another material, differs by hundreds.
+    // The Linux NVIDIA driver draws the ghost material up to 42 levels away from the reference.
     ui.expect_image(
         scene,
         sight::utest_data::dir() / "sight/ui/ex_material/material_uniform.png",
-        sight::ui::test::threshold(40, 0.001, "Mesa draws the ghost material up to 32 levels away from the reference")
+        sight::ui::test::threshold(48, 0.001, "drivers differ by up to 42 levels on the ghost material")
     );
 }

@@ -53,6 +53,15 @@ elif [ "$require_x" = "ON" ]; then
         xvfb_run=""
     elif xvfb-run --help &>/dev/null ; then
         xvfb_run="$bindir/safe-xvfb-run"
+        # Xvfb defaults to Mesa even when the GitLab runner provides NVIDIA graphics libraries.
+        if [ "${GITLAB_CI:-}" = "true" ] && [ -z "${__GLX_VENDOR_LIBRARY_NAME:-}" ] \
+            && [ -z "${LIBGL_ALWAYS_SOFTWARE:-}" ]; then
+            case ",${NVIDIA_DRIVER_CAPABILITIES:-}," in
+                *,graphics,*|*,display,*|*,all,*)
+                    export __GLX_VENDOR_LIBRARY_NAME=nvidia
+                    ;;
+            esac
+        fi
     elif xprop -root &> /dev/null ; then
         echo "Warning: xvfb-run is missing, this GUI test shares the current display and may be covered by other windows." >&2
         xvfb_run=""
