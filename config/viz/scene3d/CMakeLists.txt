@@ -8,6 +8,7 @@ add_dependencies(
     module_data
     module_geometry
     module_filter_image
+    module_filter_point
     module_service
     module_io_bitmap
     module_ui

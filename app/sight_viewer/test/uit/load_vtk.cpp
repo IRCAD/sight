@@ -56,6 +56,9 @@ SIGHT_GUI_TEST_CASE("compare_image_and_mesh")
 
     ui.expect("comparison_volume_left_view >> scene_srv/view").visible();
     ui.expect("comparison_volume_right_view >> scene_srv/view").visible();
+    ui.expect("comparison_overlay_toolbar/Registration").disabled();
+    ui.expect("overlay_mode_act/radio_button").disabled();
+    ui.expect("registration_fiducials_tools_container").hidden();
     ui.expect_data<data::image_series>("comparison_left_image").that(
         "contains an image",
         [](const data::image_series& _image){return _image.size_in_bytes() > 0;});

@@ -104,6 +104,11 @@
         <object key="series">sight::data::series_set</object>
         <object key="tf">sight::data::transfer_function</object>
         <object key="transfer_functions">sight::data::map</object>
+        <object key="registration_image_id">sight::data::string</object>
+        <object key="registration_matrix">sight::data::matrix4</object>
+        <object key="registration_reference_image">sight::data::image_series</object>
+        <object key="registration_moving_image">sight::data::image_series</object>
+        <object key="registration_overlay_visible">sight::data::boolean</object>
         <object key="extrudedMeshes">sight::data::model_series</object>
         <object key="extruded_meshes_by_image">sight::data::map</object>
         <desc>This adaptor displays image series with independent visibility.</desc>

@@ -10,6 +10,12 @@
         <object uid="image_transfer_functions" type="sight::data::map" optional="true" />
         <object uid="extruded_meshes" type="sight::data::model_series" />
         <object uid="extruded_meshes_by_image" type="sight::data::map" optional="true" />
+        <object uid="registration_reference_image" type="sight::data::image_series" deferred="true" />
+        <object uid="registration_moving_image" type="sight::data::image_series" deferred="true" />
+        <object uid="registration_overlay_visible" type="sight::data::boolean" optional="true" value="false" />
+        <object uid="registration_edit_image_id" type="sight::data::string" optional="true" />
+        <object uid="registration_matrix" type="sight::data::matrix4" optional="true" />
+        <object uid="image_result_opacity" type="sight::data::real" optional="true" value="0.5" />
 
         <object uid="vr_visibility" type="sight::data::boolean" />
         <object uid="vr_visibility_left" type="sight::data::boolean" />
@@ -31,6 +37,7 @@
 
         <param name="WID_PARENT" />
         <param name="flythrough_path_group" default="Path" />
+        <param name="registration_group" default="registration" />
         <param name="follow_view_axes" default="false" />
 
         <channel name="box_widget_reset" />
@@ -60,6 +67,14 @@
         <channel name="remove_all_landmarks" />
         <channel name="remove_all_rulers" />
         <channel name="visibility_rulers" />
+        <channel name="registration_action" />
+        <channel name="registration_reset" optional="true" />
+        <channel name="comparison_overlay_visibility" optional="true" />
+        <channel name="comparison_left_pane_visible" optional="true" />
+        <channel name="comparison_right_pane_visible" optional="true" />
+        <channel name="check_registration_instructions" optional="true" />
+        <channel name="registration_instructions_needed" optional="true" />
+        <channel name="compute_image" />
         <channel name="landmarks_edit_mode_changed" />
         <channel name="toggle_comparison_split_view" />
         <channel name="restore_normal_view" optional="true" />
@@ -71,6 +86,8 @@
         <object uid="comparison_right_image" type="sight::data::image_series" deferred="true" />
         <object uid="comparison_left_tf" type="sight::data::transfer_function" deferred="true" />
         <object uid="comparison_right_tf" type="sight::data::transfer_function" deferred="true" />
+        <object uid="registration_image_id" type="sight::data::string" />
+        <object uid="registered_foreground" type="sight::data::image" />
 
         <!-- ******************************* UI declaration *********************************** -->
 
@@ -204,25 +221,56 @@
 
         <service uid="comparison_left_image_selector" type="sight::module::ui::qt::series::select_dialog">
             <inout key="series_set" uid="${series_set}" />
-            <inout key="transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <inout key="transfer_functions" uid="${image_transfer_functions}" />
             <out key="image" uid="${comparison_left_image}" />
             <out key="transfer_function" uid="${comparison_left_tf}" />
         </service>
 
         <service uid="comparison_right_image_selector" type="sight::module::ui::qt::series::select_dialog">
             <inout key="series_set" uid="${series_set}" />
-            <inout key="transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <inout key="transfer_functions" uid="${image_transfer_functions}" />
             <out key="image" uid="${comparison_right_image}" />
             <out key="transfer_function" uid="${comparison_right_tf}" />
         </service>
 
+        <service uid="reset_registration_images" type="sight::module::data::reset">
+            <data target="${registered_foreground}" />
+            <data target="${registration_matrix}" />
+        </service>
+
+        <service uid="point_list_registration_srv" type="sight::module::filter::point::point_list_registration">
+            <in key="reference_image" uid="${registration_reference_image}" />
+            <in key="registered_image" uid="${registration_moving_image}" />
+            <inout key="output" uid="${registration_matrix}" />
+            <config mode="rigid" group="${registration_group}" />
+        </service>
+
+        <service uid="registration_result_validator" type="sight::module::data::validate" auto_connect="false">
+            <data input="${registered_foreground}" />
+            <config id="sight::data::validator::filled" />
+        </service>
+
+        <service uid="registration_resampler" type="sight::module::filter::image::resampler" auto_connect="false">
+            <input transform="${registration_matrix}" />
+            <in key="input.image" uid="${registration_moving_image}" optional="true" />
+            <in key="input.target" uid="${registration_reference_image}" optional="true" />
+            <output image="${registered_foreground}" />
+            <config pre_transform="true" />
+        </service>
+
         <service uid="main_scene_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::volumeRendering" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
+            <object name="registration_matrix" uid="${registration_matrix}" />
             <object name="model_series" uid="${model_series}" optional="true" />
             <object name="image" uid="${image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="volume_tf" uid="${volume_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="registration_image_id" uid="${registration_image_id}" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="registration_overlay_visible" uid="${registration_overlay_visible}" optional="true" />
             <object name="extruded_meshes" uid="${extruded_meshes}" />
             <object name="extruded_meshes_by_image" uid="${extruded_meshes_by_image}" optional="true" />
             <object name="vr_visibility" uid="${vr_visibility}" />
@@ -234,6 +282,7 @@
             <object name="flythrough_camera_distance" uid="${flythrough_camera_distance}" />
             <object name="flythrough_camera_speed" uid="${flythrough_camera_speed}" />
             <object name="flythrough_camera_direction" uid="${flythrough_camera_direction}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="main_scene_view" />
             <param name="flythrough_path_group" value="${flythrough_path_group}" />
             <param name="follow_view_axes" value="${follow_view_axes}" />
@@ -269,6 +318,7 @@
 
         <service uid="comparison_volume_left_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::volumeRendering" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="model_series" uid="${comparison_left_model}" optional="true" />
             <object name="image" uid="${comparison_left_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
@@ -286,12 +336,14 @@
             <object name="flythrough_camera_speed" uid="${flythrough_camera_speed}" />
             <object name="flythrough_camera_direction" uid="${flythrough_camera_direction}" />
 
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_volume_left_view" />
             <param name="comparison_mode" value="true" />
             <param name="flythrough_path_group" value="${flythrough_path_group}" />
             <param name="follow_view_axes" value="${follow_view_axes}" />
-            <param name="maximized" value="true" />
-            <param name="restored" value="false" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_volume_views" />
             <channel name="toggle_view_visibility" uid="toggle_split_left_volume_comparison_view" />
             <channel name="box_widget_reset" uid="${box_widget_reset}" />
             <channel name="shape_extruder_enable_tool" uid="${shape_extruder_enable_tool}" />
@@ -315,6 +367,7 @@
 
         <service uid="comparison_volume_right_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::volumeRendering" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="model_series" uid="${comparison_right_model}" optional="true" />
             <object name="image" uid="${comparison_right_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
@@ -332,12 +385,14 @@
             <object name="flythrough_camera_speed" uid="${flythrough_camera_speed}" />
             <object name="flythrough_camera_direction" uid="${flythrough_camera_direction}" />
 
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_volume_right_view" />
             <param name="comparison_mode" value="true" />
             <param name="flythrough_path_group" value="${flythrough_path_group}" />
             <param name="follow_view_axes" value="${follow_view_axes}" />
-            <param name="maximized" value="true" />
-            <param name="restored" value="false" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_volume_views" />
             <channel name="toggle_view_visibility" uid="toggle_split_right_volume_comparison_view" />
             <channel name="box_widget_reset" uid="${box_widget_reset}" />
             <channel name="shape_extruder_enable_tool" uid="${shape_extruder_enable_tool}" />
@@ -363,13 +418,23 @@
 
         <service uid="comparison_left_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_left_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_left_view" />
             <param name="comparison_mode" value="true" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="maximize_visible" uid="${comparison_right_pane_visible}" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="image_visibility" uid="${comparison_left_visibility}" />
             <channel name="ruler_activation" uid="${ruler_activation}" />
@@ -385,13 +450,23 @@
 
         <service uid="comparison_right_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_right_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_right_view" />
             <param name="comparison_mode" value="true" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="maximize_visible" uid="${comparison_left_pane_visible}" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="image_visibility" uid="${comparison_right_visibility}" />
             <channel name="ruler_activation" uid="${ruler_activation}" />
@@ -407,12 +482,22 @@
 
         <service uid="axial_negato_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${volume_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="registration_image_id" uid="${registration_image_id}" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="axial_scene_view" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_axial_visibility" />
             <channel name="image_visibility" uid="${image_visibility}" />
@@ -428,13 +513,22 @@
 
         <service uid="sagittal_negato_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${volume_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="registration_image_id" uid="${registration_image_id}" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="sagittal_scene_view" />
             <param name="slice_index" value="sagittal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_sagittal_visibility" />
             <channel name="image_visibility" uid="${image_visibility}" />
@@ -450,13 +544,22 @@
 
         <service uid="frontal_negato_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${volume_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
+            <object name="registration_image_id" uid="${registration_image_id}" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="frontal_scene_view" />
             <param name="slice_index" value="frontal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_frontal_visibility" />
             <channel name="image_visibility" uid="${image_visibility}" />
@@ -472,13 +575,23 @@
 
         <service uid="comparison_top_axial_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_left_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_top_axial_view" />
             <param name="comparison_mode" value="true" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_top_axial" />
             <channel name="image_visibility" uid="${comparison_left_visibility}" />
@@ -493,14 +606,24 @@
 
         <service uid="comparison_top_sagittal_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_left_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_top_sagittal_view" />
             <param name="comparison_mode" value="true" />
             <param name="slice_index" value="sagittal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_top_sagittal" />
             <channel name="image_visibility" uid="${comparison_left_visibility}" />
@@ -515,14 +638,24 @@
 
         <service uid="comparison_top_frontal_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_left_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_left_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_top_frontal_view" />
             <param name="comparison_mode" value="true" />
             <param name="slice_index" value="frontal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_top_frontal" />
             <channel name="image_visibility" uid="${comparison_left_visibility}" />
@@ -537,14 +670,24 @@
 
         <service uid="comparison_bottom_sagittal_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_right_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_bottom_sagittal_view" />
             <param name="comparison_mode" value="true" />
             <param name="slice_index" value="sagittal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_sagittal" />
             <channel name="image_visibility" uid="${comparison_right_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
@@ -559,14 +702,24 @@
 
         <service uid="comparison_bottom_frontal_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_right_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_bottom_frontal_view" />
             <param name="comparison_mode" value="true" />
             <param name="slice_index" value="frontal" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_frontal" />
             <channel name="image_visibility" uid="${comparison_right_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
@@ -581,13 +734,23 @@
 
         <service uid="comparison_bottom_axial_cfg" type="sight::app::config_launcher">
             <config id="sight::config::viz::scene3d::negato2d" />
+            <object name="registration_reference_image" uid="${registration_reference_image}" optional="true" />
+            <object name="registration_moving_image" uid="${registration_moving_image}" optional="true" />
+            <object name="imageResult" uid="registered_foreground" />
+            <object name="image_result_opacity" uid="${image_result_opacity}" />
+            <object name="registration_edit_image_id" uid="${registration_edit_image_id}" />
             <object name="image" uid="${comparison_right_image}" optional="true" />
             <object name="series_set" uid="${series_set}" />
             <object name="transfer_function" uid="${comparison_right_tf}" optional="true" />
             <object name="image_transfer_functions" uid="${image_transfer_functions}" optional="true" />
             <object name="fiducial_size" uid="${fiducial_size}" />
+            <param name="registration_group" value="${registration_group}" />
             <param name="WID_PARENT" value="comparison_bottom_axial_view" />
             <param name="comparison_mode" value="true" />
+            <param name="maximized" value="false" />
+            <param name="restored" value="true" />
+            <channel name="restore_view" uid="restore_comparison_views" />
+            <channel name="comparison_overlay_visibility" uid="${comparison_overlay_visibility}" />
             <channel name="toggle_view_visibility" uid="toggle_comparison_bottom_axial" />
             <channel name="image_visibility" uid="${comparison_right_visibility}" />
             <channel name="world_coords_landmarks" uid="world_coords_landmarks" />
@@ -687,6 +850,20 @@
             </config>
         </service>
 
+        <service uid="comparison_primary_view_act" type="sight::module::ui::modify_layout">
+            <state checked="true" />
+            <config>
+                <show_or_hide wid="comparison_left_view" />
+            </config>
+        </service>
+
+        <service uid="comparison_secondary_views_act" type="sight::module::ui::modify_layout">
+            <state checked="true" />
+            <config>
+                <show_or_hide wid="comparison_right_view" />
+            </config>
+        </service>
+
         <service uid="restore_normal_view_act" type="sight::module::ui::modify_layout">
             <config>
                 <show sid="top_scenes_view" />
@@ -733,6 +910,12 @@
                 <hide wid="comparison_split_container" />
                 <hide wid="volume_comparison_container" />
                 <show wid="comparison_grid_container" />
+                <show wid="comparison_top_axial_view" />
+                <show wid="comparison_top_sagittal_view" />
+                <show wid="comparison_top_frontal_view" />
+                <show wid="comparison_bottom_axial_view" />
+                <show wid="comparison_bottom_sagittal_view" />
+                <show wid="comparison_bottom_frontal_view" />
             </config>
         </service>
 
@@ -747,6 +930,8 @@
                 <hide wid="comparison_split_container" />
                 <hide wid="comparison_grid_container" />
                 <show wid="volume_comparison_container" />
+                <show wid="comparison_volume_left_view" />
+                <show wid="comparison_volume_right_view" />
             </config>
         </service>
 
@@ -782,6 +967,38 @@
 
         <connect channel="toggle_comparison_bottom_frontal">
             <slot>comparison_bottom_frontal_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="${comparison_left_pane_visible}">
+            <slot>comparison_primary_view_act/set_checked</slot>
+        </connect>
+
+        <connect>
+            <signal>comparison_primary_view_act/is_checked</signal>
+            <slot>comparison_primary_view_act/update</slot>
+        </connect>
+
+        <connect channel="${comparison_right_pane_visible}">
+            <slot>comparison_secondary_views_act/set_checked</slot>
+        </connect>
+
+        <connect>
+            <signal>comparison_secondary_views_act/is_checked</signal>
+            <slot>comparison_secondary_views_act/update</slot>
+        </connect>
+
+        <connect channel="restore_comparison_volume_views">
+            <signal>volume_comparison_view_act/updated</signal>
+        </connect>
+
+        <connect channel="restore_comparison_views">
+            <signal>show_three_views_act/updated</signal>
+        </connect>
+
+        <connect>
+            <signal>side_by_side_comparison_act/updated</signal>
+            <slot>comparison_primary_view_act/update</slot>
+            <slot>comparison_secondary_views_act/update</slot>
         </connect>
 
         <!-- Enlarge CT view by double-clicking it -->
@@ -835,6 +1052,32 @@
 
         <connect channel="toggle_frontal_visibility">
             <slot>frontal_negato_visibility_act/update</slot>
+        </connect>
+
+        <connect channel="${registration_action}">
+            <slot>point_list_registration_srv/update</slot>
+        </connect>
+
+        <connect>
+            <signal>point_list_registration_srv/error_computed</signal>
+            <slot>registration_resampler/update</slot>
+        </connect>
+
+        <connect channel="${compute_image}">
+            <signal>registration_resampler/succeeded</signal>
+            <slot>side_by_side_comparison_act/update</slot>
+        </connect>
+
+        <connect channel="${registration_reset}">
+            <slot>reset_registration_images/update</slot>
+        </connect>
+
+        <connect channel="${check_registration_instructions}">
+            <slot>registration_result_validator/update</slot>
+        </connect>
+
+        <connect channel="${registration_instructions_needed}">
+            <signal>registration_result_validator/invalid</signal>
         </connect>
     </config>
 </extension>

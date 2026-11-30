@@ -949,7 +949,7 @@ QRadioButton
 
 QRadioButton::indicator
 {
-    border: 2px solid #0E164D;
+    border: 2px solid #FFFFFF;
     border-radius: 7px;
     width: 10px;
     height: 10px;
@@ -960,7 +960,7 @@ QRadioButton::indicator:unchecked:pressed,
 QRadioButton::indicator:checked:hover,
 QRadioButton::indicator:checked:pressed
 {
-    border-color: #0E164D;
+    border-color: #FFFFFF;
 }
 
 QRadioButton::indicator:checked:hover,

@@ -150,12 +150,13 @@ void manage_point_list::remove_point(const data::point::csptr _point) const
 void manage_point_list::clear() const
 {
     const auto point_list = m_point_list.lock();
-    point_list->clear();
-
     for(const auto& point : *point_list)
     {
         point_list->async_emit(data::point_list::signals::POINT_REMOVED, point);
     }
+
+    point_list->clear();
+    point_list->async_emit(data::signals::MODIFIED);
 }
 
 } // namespace sight::module::geometry

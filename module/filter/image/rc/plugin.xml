@@ -45,7 +45,7 @@
 
     <extension implements="sight::service::extension::factory">
         <type>sight::service::filter</type>
-        <service>sight::module::filter::image::images_substract</service>
+        <service>sight::module::filter::image::substract</service>
         <desc>Compute the substraction of two images.</desc>
     </extension>
 

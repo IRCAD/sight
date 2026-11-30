@@ -28,8 +28,8 @@
 
 #include <ui/__/editor.hpp>
 
+#include <QAbstractButton>
 #include <QPointer>
-#include <QPushButton>
 
 #include <filesystem>
 
@@ -61,6 +61,9 @@ namespace sight::module::ui::qt::com
    <service uid="..." type="sight::module::ui::qt::com::signal_button" >
        <config>
           <checkable>true|false</checkable>
+          <radio>true|false</radio>
+          <radio_group>comparison_mode</radio_group>
+          <radio_size>14</radio_size>
           <text>...</text>
           <icon>...</icon>
           <text2>...</text2>
@@ -77,6 +80,9 @@ namespace sight::module::ui::qt::com
  * - \b text (optional, string, default=""): text displayed on the button.
  * - \b icon (optional, string, default=""): icon displayed on the button.
  * - \b checkable (optional, bool, default=false): if true, the button is checkable.
+ * - \b radio (optional, bool, default=false): if true, displays a QRadioButton and makes it checkable.
+ * - \b radio_group (optional, string): exclusive radio group shared by buttons in the same window.
+ * - \b radio_size (optional, unsigned, default=0): radio indicator size in pixels; 0 keeps the theme size.
  * - \b enable (optional, bool, default=true): if true, the button is executable.
  * - \b text2 (optional, string, default=""): text displayed if the button is checked.
  * - \b icon2 (optional, string, default=""): icon displayed if the button is checked.
@@ -185,7 +191,7 @@ private:
     void uncheck();
 
     /// Contains the button
-    QPointer<QPushButton> m_button {nullptr};
+    QPointer<QAbstractButton> m_button {nullptr};
 
     /// Defines the button's text.
     std::string m_text;
@@ -201,6 +207,15 @@ private:
 
     /// Defines if the button is checkable.
     bool m_checkable {false};
+
+    /// Displays a radio button instead of a push button.
+    bool m_radio {false};
+
+    /// Name of the exclusive radio group within the window, or empty for an independent button.
+    std::string m_radio_group;
+
+    /// Radio indicator size in pixels, or zero to keep the theme size.
+    unsigned m_radio_size {0};
 
     /// Defines if the button is executable.
     bool m_enable {true};

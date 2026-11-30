@@ -24,10 +24,13 @@
 
 #include <core/com/slot.hpp>
 
+#include <data/image_series.hpp>
 #include <data/matrix4.hpp>
 #include <data/point_list.hpp>
 
 #include <service/registerer.hpp>
+
+#include <vtkPoints.h>
 
 namespace sight::module::filter::point
 {
@@ -59,6 +62,12 @@ namespace sight::module::filter::point
  *
  * @subsection Configuration Configuration
  * - \b mode (optional, values=rigid|similarity|affine, default=rigid): registration mode.
+ * - \b group (optional, default="Registration"): fiducial group used with the image inputs.
+ *
+ * @subsection Input Input
+ * - \b reference_image [sight::data::image_series] (optional): reference image containing point fiducials.
+ * - \b registered_image [sight::data::image_series] (optional): moving image containing point fiducials.
+ * When both images are supplied, their group points are matched by identifier instead of using point lists.
  *
  */
 class point_list_registration : public service::registerer
@@ -109,6 +118,8 @@ protected:
 
 private:
 
+    void register_points(vtkPoints* _source_pts, vtkPoints* _target_pts);
+
     ///SLOT: changeMode
     void change_mode(std::string _value);
 
@@ -124,8 +135,15 @@ private:
     ///Registration Mode
     registration_mode_t m_registration_mode {rigid};
 
-    sight::data::ptr<sight::data::point_list, sight::data::access::inout> m_registered_pl {this, "registeredPL"};
-    sight::data::ptr<sight::data::point_list, sight::data::access::inout> m_reference_pl {this, "referencePL"};
+    std::string m_group {"Registration"};
+    sight::data::ptr<sight::data::image_series, sight::data::access::in> m_reference_image {
+        this, "reference_image", true
+    };
+    sight::data::ptr<sight::data::image_series, sight::data::access::in> m_registered_image {
+        this, "registered_image", true
+    };
+    sight::data::ptr<sight::data::point_list, sight::data::access::inout> m_registered_pl {this, "registeredPL", true};
+    sight::data::ptr<sight::data::point_list, sight::data::access::inout> m_reference_pl {this, "referencePL", true};
     sight::data::ptr<sight::data::matrix4, sight::data::access::inout> m_output {this, "output"};
 };
 

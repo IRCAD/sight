@@ -28,6 +28,7 @@
 #include <data/helper/medical_image.hpp>
 #include <data/image_series.hpp>
 #include <data/material.hpp>
+#include <data/string.hpp>
 
 #include <set>
 #include <string>
@@ -93,6 +94,7 @@ namespace sight::module::viz::scene3d_qt::adaptor::fiducials
  * - \b view_distance (optional, slices_in_range/current_slice/all_slices, default=slices_in_range): on which slices to
  *      display the fiducials.
  * - \b initial_group (optional, string, default="Group_0"): initial name of the current group.
+ * - \b registration_group (optional, string, default="registration"): group selected for registration editing.
  * - \b initial_color (optional, string, default="#FFFF00FF"): initial color of the current group.
  * - \b initial_size (optional, float, default=32.0): initial size of the current group.
  * - \b initial_shape (optional, sphere/cube, default="sphere): initial shape of the current group.
@@ -140,14 +142,15 @@ public:
         inline static const slot_key_t SET_CURRENT_GROUP        = "set_current_group";
         inline static const slot_key_t CONFIGURE_FIDUCIALS      = "configure_landmarks";
 
-        inline static const slot_key_t ENABLE_EDIT_MODE  = "enableEditMode";
-        inline static const slot_key_t DISABLE_EDIT_MODE = "disableEditMode";
-        inline static const slot_key_t TOGGLE_EDIT_MODE  = "toggleEditMode";
-        inline static const slot_key_t CHANGE_EDIT_MODE  = "change_edit_mode";
-        inline static const slot_key_t ENABLE_MOVE_MODE  = "enableMoveMode";
-        inline static const slot_key_t DISABLE_MOVE_MODE = "disableMoveMode";
-        inline static const slot_key_t TOGGLE_MOVE_MODE  = "toggleMoveMode";
-        inline static const slot_key_t CHANGE_MOVE_MODE  = "change_move_mode";
+        inline static const slot_key_t ENABLE_EDIT_MODE        = "enableEditMode";
+        inline static const slot_key_t DISABLE_EDIT_MODE       = "disableEditMode";
+        inline static const slot_key_t TOGGLE_EDIT_MODE        = "toggleEditMode";
+        inline static const slot_key_t CHANGE_EDIT_MODE        = "change_edit_mode";
+        inline static const slot_key_t APPLY_REGISTRATION_EDIT = "apply_registration_edit";
+        inline static const slot_key_t ENABLE_MOVE_MODE        = "enableMoveMode";
+        inline static const slot_key_t DISABLE_MOVE_MODE       = "disableMoveMode";
+        inline static const slot_key_t TOGGLE_MOVE_MODE        = "toggleMoveMode";
+        inline static const slot_key_t CHANGE_MOVE_MODE        = "change_move_mode";
     };
 
     /**
@@ -181,6 +184,9 @@ public:
      *
      */
     void disable_edit_mode();
+
+    /** Applies registration editing only when this adaptor displays the selected registration image. */
+    void apply_registration_edit();
 
     /**
      * @brief SLOT: Enable move mode.
@@ -688,6 +694,13 @@ private:
     std::unique_ptr<QObject> m_event_filter {nullptr};
 
     sight::data::ptr<sight::data::image_series, sight::data::access::inout> m_image_series {this, "data.imageSeries"};
+    sight::data::ptr<sight::data::string, sight::data::access::in> m_registration_edit_image_id {
+        this, "data.registration_edit_image_id", std::nullopt
+    };
+    bool m_registration_edit_mode {false};
+    std::string m_registration_group {"registration"};
+    bool m_normal_edit_mode {false};
+    std::string m_previous_registration_group;
 
     sight::data::ptr<sight::data::integer, sight::data::access::in> m_max_fiducials {this, "config.max_fiducials", 0};
     sight::data::ptr<sight::data::integer, sight::data::access::in> m_max_group_fiducials {this,

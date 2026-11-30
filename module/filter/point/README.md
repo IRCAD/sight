@@ -4,7 +4,7 @@ Contains services to process `sight::data::point_list`.
 
 ## Services
 
-- **point_list_registration**: registers a point list against a reference point list.
+- **point_list_registration**: registers point lists or the named point fiducials of two images.
 
 ## How to use it
 

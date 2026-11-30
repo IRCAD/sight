@@ -37,6 +37,7 @@
 #include <QTreeWidget>
 
 #include <random>
+#include <unordered_set>
 
 namespace sight::module::ui::qt::metrics
 {
@@ -89,7 +90,8 @@ namespace sight::module::ui::qt::metrics
  * - \b opacity (optional, default="1.0"): default opacity of created landmarks.
  * - \b advanced (optional, default="false"): if "true", use the advanced mode displaying point information
  *      and groups with multiple points.
- * - \b excluded_group (optional): DICOM fiducial group kept out of the landmarks table.
+ * - \b excluded_group (optional): DICOM fiducial group kept out of the landmarks table; repeat to exclude several
+ * groups.
  */
 class landmarks final : public QObject,
                         public sight::ui::editor
@@ -364,8 +366,8 @@ private:
     data::ptr<data::image_series, sight::data::access::inout> m_image_series {this, IMAGE_SERIES_INOUT};
     data::ptr<data::point, sight::data::access::inout> m_current_landmark {this, CURRENT_LANDMARK_INOUT, true};
 
-    /// @brief The name of the group that should be excluded from the landmarks editor.
-    std::string m_excluded_group;
+    /// Names of the groups excluded from the landmarks editor.
+    std::unordered_set<std::string> m_excluded_groups;
 
     /// Used to generate random color
     std::uniform_real_distribution<float> m_distributor {0.0F, 1.0F};

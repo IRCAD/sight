@@ -1,8 +1,11 @@
 <plugin id="sight::config::viz::scene3d">
+    <requirement id="sight::module::data" />
     <requirement id="sight::module::geometry" />
     <requirement id="sight::module::service" />
     <requirement id="sight::module::ui::qt" />
     <requirement id="sight::module::viz::scene3d" />
+    <requirement id="sight::module::filter::point" />
+    <requirement id="sight::module::filter::image" />
 
     <xi:include href="configurations/negato2d.xml" xmlns:xi="http://www.w3.org/2003/XInclude" />
     <xi:include href="configurations/light_manager.xml" xmlns:xi="http://www.w3.org/2003/XInclude" />

@@ -35,7 +35,7 @@ namespace sight::module::filter::image
  * @section XML XML Configuration
  *
  * @code{.xml}
-   <service type="sight::module::filter::image::images_substract">
+   <service type="sight::module::filter::image::substract">
        <input image1="${...}" image2="${...}" />
        <output result="${...}" />
    </service>
@@ -47,14 +47,14 @@ namespace sight::module::filter::image
  * - \b result [sight::data::image]: substract image.
  */
 
-class images_substract final : public service::filter
+class substract final : public service::filter
 {
 public:
 
-    SIGHT_DECLARE_SERVICE(images_substract, sight::service::filter);
+    SIGHT_DECLARE_SERVICE(substract, sight::service::filter);
 
-    images_substract();
-    ~images_substract() override = default;
+    substract();
+    ~substract() override = default;
 
 protected:
 

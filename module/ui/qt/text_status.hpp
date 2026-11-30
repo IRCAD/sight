@@ -29,6 +29,8 @@
 #include <QLabel>
 #include <QPointer>
 
+#include <optional>
+
 namespace sight::module::ui::qt
 {
 
@@ -60,6 +62,11 @@ namespace sight::module::ui::qt
  * @subsection Configuration Configuration
  * - \b label (optional, default="") : text to show before the data
  * - \b suffix (optional, default="") : text to add after the data
+ * - \b prefix.minimum (optional attribute): change value and prefix color when the numeric value reaches this minimum.
+ * - \b prefix.color_at_least (optional attribute, default="green"): value and prefix color at or above the minimum.
+ * - \b color_prefix (optional): color of the value and optional prefix; defaults to color.
+ * - \b color_suffix (optional): fixed suffix color; defaults to color.
+ * - \b prefix (optional, default=""): additional text before the suffix.
  * - \b color (optional, default="red") : needed color of the displayed label in a CSS style as names (ex: red),
  * rgb/rgba (ex: rgb(0,255,137,0.3)) or hexadecimal (ex: #355C66).
  * - \b size (optional, default="14pt") : size of the font used in the label, as supported by 'font-size' QSS attribute
@@ -131,6 +138,9 @@ private:
     /// Sets the string to display.
     void set_string_parameter(std::string _val);
 
+    /// Update the value and prefix colors according to the displayed value and the configured minimum.
+    void update_prefix_color();
+
     /// Stores the label.
     QPointer<QLabel> m_label_value;
 
@@ -139,6 +149,14 @@ private:
 
     /// Stores the suffix.
     QPointer<QLabel> m_suffix_value;
+
+    /// Stores the prefix.
+    QPointer<QLabel> m_prefix_value;
+
+    std::optional<double> m_prefix_minimum;
+    QString m_text_style;
+    QString m_prefix_color_below;
+    QString m_prefix_color_at_least;
 
     /// Number of decimals if we display a float value
     int m_decimals {2};

@@ -2,6 +2,8 @@
     <extension implements="sight::service::extension::factory">
         <type>sight::service::registerer</type>
         <service>sight::module::filter::point::point_list_registration</service>
+        <object key="reference_image">sight::data::image_series</object>
+        <object key="registered_image">sight::data::image_series</object>
         <desc>Register a point list against a reference point list. Each point in the list to register is matched</desc>
     </extension>
 </plugin>

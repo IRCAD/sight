@@ -21,11 +21,15 @@
 
 #pragma once
 
+#include <core/com/helper/sig_slot_connection.hpp>
 #include <core/com/signal.hpp>
 
+#include <data/boolean.hpp>
 #include <data/image_series.hpp>
+#include <data/integer.hpp>
 #include <data/model_series.hpp>
 #include <data/series_set.hpp>
+#include <data/string.hpp>
 
 #include <service/base.hpp>
 
@@ -42,6 +46,7 @@
 #include <QWidget>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -63,6 +68,16 @@ namespace sight::module::ui::qt::series
  * - \b comparison_right_selected(string, bool): visibility of an image in the right comparison view.
  * - \b comparison_side_by_side_model_series_validated(): emitted when a pair containing a mesh is ready for 3D
  *   comparison.
+ * - \b comparison_overlay_requested(): emitted when the selected image pair becomes ready for registration.
+ * - \b registration_images_changed(): emitted when the pair for the next registration changes.
+ * - \b registration_editing_available(bool): whether registration points can be edited.
+ * - \b registration_reset_available(bool): whether an existing registration can be reset.
+ * - \b comparison_overlay_visible(bool): whether the registered result should be displayed, in either comparison mode.
+ * - \b comparison_left_pane_visible(bool): whether the left 2D comparison pane should be displayed.
+ * - \b comparison_right_pane_visible(bool): whether the right 2D comparison pane should be displayed.
+ * - \b registration_invalidated(): emitted when the pair no longer meets the registration requirements.
+ * - \b moving_fiducials_available(): emitted when the reference has at least three registration points.
+ * - \b moving_fiducials_unavailable(): emitted when moving point placement must be disabled.
  *
  * @section XML XML Configuration
  * @code{.xml}
@@ -76,10 +91,12 @@ namespace sight::module::ui::qt::series
  * @subsection Input Input
  * - \b series_set [sight::data::series_set]: image and model series to display.
  * - \b model_series [sight::data::model_series] (optional): model series to display.
+ * - \b registration_reference_count [sight::data::integer] (optional, in-out): number of reference registration points.
+ * - \b registration_moving_count [sight::data::integer] (optional, in-out): number of moving registration points.
  *
  * @subsection Output Output
- * - \b comparison_left_image [sight::data::image_series] (optional): selected left image.
- * - \b comparison_right_image [sight::data::image_series] (optional): selected right image.
+ * - \b registration_reference_image [sight::data::image_series] (optional): reference image for fiducial registration.
+ * - \b registration_moving_image [sight::data::image_series] (optional): moving image for fiducial registration.
  * - \b comparison_left_model [sight::data::model_series] (optional): selected left mesh.
  * - \b comparison_right_model [sight::data::model_series] (optional): selected right mesh.
  *
@@ -87,6 +104,8 @@ namespace sight::module::ui::qt::series
  * - \b thumbnail_width (optional, default=128): thumbnail width in pixels.
  * - \b thumbnail_height (optional, default=96): thumbnail height in pixels.
  * - \b thumbnail_color (optional, default="#00000000"): thumbnail background color.
+ * - \b registration_group (optional, default="Registration"): fiducial group used for image registration.
+ * - \b registration_fiducial_size (optional, default=10): size of the registration fiducials.
  * - \b comparison_requested (optional): emitted when a comparison is requested.
  */
 class image_manager_widget final :
@@ -126,6 +145,27 @@ public:
         static inline const signal_key_t COMPARISON_SIDE_BY_SIDE_MODEL_SERIES_VALIDATED =
             "comparison_side_by_side_model_series_validated";
 
+        using comparison_overlay_requested_t = core::com::signal<void ()>;
+        static inline const signal_key_t COMPARISON_OVERLAY_REQUESTED = "comparison_overlay_requested";
+
+        using comparison_mode_t = core::com::signal<void (bool)>;
+        static inline const signal_key_t COMPARISON_OVERLAY_VISIBLE     = "comparison_overlay_visible";
+        static inline const signal_key_t COMPARISON_LEFT_PANE_VISIBLE   = "comparison_left_pane_visible";
+        static inline const signal_key_t COMPARISON_RIGHT_PANE_VISIBLE  = "comparison_right_pane_visible";
+        static inline const signal_key_t REGISTRATION_EDITING_AVAILABLE = "registration_editing_available";
+        static inline const signal_key_t REGISTRATION_RESET_AVAILABLE   = "registration_reset_available";
+
+        using registration_invalidated_t = core::com::signal<void ()>;
+        static inline const signal_key_t REGISTRATION_INVALIDATED = "registration_invalidated";
+
+        using moving_fiducials_available_t = core::com::signal<void ()>;
+        static inline const signal_key_t MOVING_FIDUCIALS_AVAILABLE   = "moving_fiducials_available";
+        static inline const signal_key_t MOVING_FIDUCIALS_UNAVAILABLE = "moving_fiducials_unavailable";
+
+        /// Emitted when the selected overlay image pair changes.
+        using registration_images_changed_t = core::com::signal<void ()>;
+        static inline const signal_key_t REGISTRATION_IMAGES_CHANGED = "registration_images_changed";
+
         using comparison_deactivated_t = core::com::signal<void ()>;
         static inline const signal_key_t COMPARISON_DEACTIVATED = "comparison_deactivated";
 
@@ -143,6 +183,16 @@ public:
         /// Emitted when image visibility changes.
         using image_visibility_changed_t = core::com::signal<void (std::string, bool)>;
         static inline const signal_key_t IMAGE_VISIBILITY_CHANGED = "image_visibility_changed";
+    };
+
+    struct slots
+    {
+        static inline const slot_key_t UPDATE_REGISTRATION_READINESS = "update_registration_readiness";
+        static inline const slot_key_t REGISTRATION_REQUESTED        = "registration_requested";
+        static inline const slot_key_t REGISTRATION_POINTS_CHANGED   = "registration_points_changed";
+        static inline const slot_key_t SHOW_REGISTRATION_BACKGROUND  = "show_registration_background";
+        static inline const slot_key_t UPDATE_COMPARISON_ORDER       = "update_comparison_order";
+        static inline const slot_key_t UPDATE_COMPARISON_MODE        = "update_comparison_mode";
     };
 
     SIGHT_DECLARE_SERVICE(image_manager_widget, sight::ui::editor);
@@ -180,7 +230,6 @@ private:
         bool is_model;
     };
 
-    void update_image_widgets();
     void add_card(
         const std::string& _id,
         const std::string& _label,
@@ -192,14 +241,38 @@ private:
     void clear_cards();
     void deactivate_comparison();
     void show_side_by_side_comparison();
+    void update_comparison_order();
+    void show_registration_background();
+    void update_comparison_mode();
+    void reset_registration();
+    void update_registration_readiness();
+    void set_registration_images(
+        const data::image_series::sptr& _reference,
+        const data::image_series::sptr& _moving
+    );
+    void reset_registration_fiducials(bool _reference);
+    void set_registration_edit_image(bool _reference, bool _enabled);
 
     sight::data::ptr<sight::data::series_set, sight::data::access::in> m_series_set {this, "series_set"};
     sight::data::ptr<sight::data::model_series, sight::data::access::in> m_model_series {this, "model_series", true};
-    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_comparison_left_image {
-        this, "comparison_left_image", true
+    sight::data::ptr<sight::data::string, sight::data::access::inout> m_registration_edit_image_id {
+        this, "registration_edit_image_id", std::nullopt
     };
-    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_comparison_right_image {
-        this, "comparison_right_image", true
+    sight::data::ptr<sight::data::integer, sight::data::access::inout> m_registration_reference_count {
+        this, "registration_reference_count", std::nullopt
+    };
+    sight::data::ptr<sight::data::integer, sight::data::access::inout> m_registration_moving_count {
+        this, "registration_moving_count", std::nullopt
+    };
+    sight::data::ptr<sight::data::boolean, sight::data::access::inout> m_image_order {this, "image_order"};
+    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_registration_background_image {
+        this, "registration_reference_image", true
+    };
+    sight::data::ptr<sight::data::image_series, sight::data::access::out> m_registration_foreground_image {
+        this, "registration_moving_image", true
+    };
+    sight::data::ptr<sight::data::boolean, sight::data::access::inout> m_registration_overlay_visible {
+        this, "registration_overlay_visible", std::nullopt
     };
     sight::data::ptr<sight::data::model_series, sight::data::access::out> m_comparison_left_model {
         this, "comparison_left_model", true
@@ -216,6 +289,11 @@ private:
     std::string m_selected_image_id;
     std::vector<comparison_item> m_comparison_items;
     bool m_comparison_active {false};
+    bool m_registration_ready {false};
+    bool m_overlay_mode {false};
+    bool m_registration_complete {false};
+    bool m_registration_requested {false};
+    core::com::helper::sig_slot_connection m_registration_connections;
 
     std::unordered_map<std::string, series_state> m_series_states;
     std::unordered_map<std::string, image_card> m_image_cards;
@@ -223,6 +301,8 @@ private:
     std::size_t m_thumbnail_width {128};
     std::size_t m_thumbnail_height {96};
     std::string m_thumbnail_color {"#00000000"};
+    float m_registration_fiducial_size {10.F};
+    std::string m_registration_group {"registration"};
 };
 
 } // namespace sight::module::ui::qt::series

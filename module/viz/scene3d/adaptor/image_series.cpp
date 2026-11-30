@@ -23,8 +23,11 @@
 
 #include "negato.hpp"
 #include "negato2d.hpp"
+#include "negato3d.hpp"
 
+#include <data/helper/medical_image.hpp>
 #include <data/image_series.hpp>
+#include <data/mt/locked_ptr.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -50,6 +53,16 @@ image_series::image_series() noexcept
     new_slot(slots::FORWARD_PICKED_VOXEL, &image_series::forward_picked_voxel, this);
     new_slot(slots::SET_TRANSPARENCY, &image_series::set_transparency, this);
     new_slot(slots::RESET_CLIPPING_BOX, &image_series::reset_clipping_box, this);
+    new_slot(slots::UPDATE_REGISTRATION, &image_series::update_registration, this);
+    new_slot(slots::UPDATE_IMAGE_RESULT, &image_series::update_image_result, this);
+    new_slot(
+        "set_overlay_mode",
+        [this](bool _enabled)
+        {
+            m_overlay_enabled = _enabled;
+            this->set_visible(this->visible());
+            this->request_render();
+        });
 }
 
 //-----------------------------------------------------------------------------
@@ -60,6 +73,13 @@ void image_series::configuring()
     const auto representation = this->get_config().get<std::string>(
         CONFIG + "representation",
         "volume"
+    );
+
+    this->set_transform_id(
+        this->get_config().get<std::string>(
+            sight::viz::scene3d::transformable::TRANSFORM_CONFIG,
+            gen_id("transform")
+        )
     );
 
     m_orientation = this->get_config().get<std::string>(CONFIG + "orientation", "axial");
@@ -95,15 +115,29 @@ void image_series::starting()
 void image_series::stopping()
 {
     m_child_connections.disconnect();
+    m_image_result_connections.disconnect();
+    // Annotations use the transform node destroyed by their volume adaptor.
+    this->unregister_services("sight::module::viz::scene3d_qt::adaptor::fiducials::point");
+    this->unregister_services("sight::module::viz::scene3d_qt::adaptor::fiducials::ruler");
     this->unregister_services();
+    this->clear_children();
+    this->deinit();
+}
+
+//-----------------------------------------------------------------------------
+
+void image_series::clear_children()
+{
     m_children.clear();
+    m_image_result_child.reset();
+    m_image_result_tf.reset();
     m_masks.clear();
     m_extruders.clear();
     m_clipping_matrices.clear();
+    m_registration_transforms.clear();
     m_child_visibility.clear();
     m_landmarks.clear();
     m_rulers.clear();
-    this->deinit();
 }
 
 //-----------------------------------------------------------------------------
@@ -115,7 +149,33 @@ service::connections_t image_series::auto_connections() const
     connections.push("data.series", data::series_set::signals::REMOVED_OBJECTS, adaptor::slots::LAZY_UPDATE);
     connections.push("data.series", data::series_set::signals::CHANGED_OBJECTS, adaptor::slots::LAZY_UPDATE);
     connections.push("data.series", data::signals::MODIFIED, adaptor::slots::LAZY_UPDATE);
+    connections.push("data.registration_matrix", data::signals::MODIFIED, slots::UPDATE_REGISTRATION);
+    connections.push("data.registration_image_id", data::signals::MODIFIED, slots::UPDATE_REGISTRATION);
+    connections.push("data.registration_overlay_visible", data::signals::MODIFIED, slots::UPDATE_REGISTRATION);
+    connections.push("data.image_result", data::signals::MODIFIED, slots::UPDATE_IMAGE_RESULT);
+    connections.push("data.image_result", data::image::signals::BUFFER_MODIFIED, slots::UPDATE_IMAGE_RESULT);
+    connections.push("data.image_result_opacity", data::signals::MODIFIED, slots::UPDATE_IMAGE_RESULT);
+
     return connections;
+}
+
+//-----------------------------------------------------------------------------
+
+void image_series::swapping(std::string_view _key)
+{
+    if(_key == "data.registration_reference_image" || _key == "data.registration_moving_image")
+    {
+        if(_key == "data.registration_reference_image" && m_image_result_child)
+        {
+            m_image_result_connections.disconnect();
+            this->unregister_service(m_image_result_child);
+            m_image_result_child.reset();
+            m_image_result_tf.reset();
+        }
+
+        this->update_registration();
+        this->update_image_result();
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -127,16 +187,12 @@ void image_series::updating()
     if(!series)
     {
         m_child_connections.disconnect();
+        m_image_result_connections.disconnect();
+        this->unregister_services("sight::module::viz::scene3d_qt::adaptor::fiducials::point");
+        this->unregister_services("sight::module::viz::scene3d_qt::adaptor::fiducials::ruler");
         this->unregister_services();
-        m_children.clear();
-        m_masks.clear();
-
-        m_extruders.clear();
-        m_clipping_matrices.clear();
-        m_child_visibility.clear();
+        this->clear_children();
         m_image_visibility.clear();
-        m_landmarks.clear();
-        m_rulers.clear();
         m_selection_initialized = false;
         this->update_done();
         return;
@@ -190,14 +246,9 @@ void image_series::updating()
     if(active_images.empty())
     {
         m_child_connections.disconnect();
+        m_image_result_connections.disconnect();
         this->unregister_services();
-        m_children.clear();
-        m_masks.clear();
-        m_extruders.clear();
-        m_clipping_matrices.clear();
-        m_child_visibility.clear();
-        m_landmarks.clear();
-        m_rulers.clear();
+        this->clear_children();
 
         m_selection_initialized = false;
         this->update_done();
@@ -216,6 +267,7 @@ void image_series::updating()
 
     if(!topology_changed)
     {
+        this->update_image_result();
         this->set_visible(this->visible());
 
         this->update_done();
@@ -234,15 +286,6 @@ void image_series::updating()
             continue;
         }
 
-        this->unregister_service(it->second);
-        it = m_children.erase(it);
-
-        if(const auto extruder = m_extruders.find(id); extruder != m_extruders.end())
-        {
-            this->unregister_service(extruder->second);
-            m_extruders.erase(extruder);
-        }
-
         if(const auto landmark = m_landmarks.find(id); landmark != m_landmarks.end())
         {
             this->unregister_service(landmark->second);
@@ -255,8 +298,23 @@ void image_series::updating()
             m_rulers.erase(ruler);
         }
 
+        this->unregister_service(it->second);
+        it = m_children.erase(it);
+
+        if(const auto extruder = m_extruders.find(id); extruder != m_extruders.end())
+        {
+            this->unregister_service(extruder->second);
+            m_extruders.erase(extruder);
+        }
+
         m_masks.erase(id);
         m_clipping_matrices.erase(id);
+        if(const auto transform = m_registration_transforms.find(id); transform != m_registration_transforms.end())
+        {
+            this->unregister_service(transform->second.m_adaptor);
+            m_registration_transforms.erase(transform);
+        }
+
         m_child_visibility.erase(id);
     }
 
@@ -276,7 +334,6 @@ void image_series::updating()
         const bool default_visibility = !m_selection_initialized && first_image;
         const bool image_visible      = m_image_visibility.try_emplace(id, default_visibility).first->second;
         first_image = false;
-
         if(m_children.contains(id))
         {
             reset_camera = reset_camera && !image_visible;
@@ -307,7 +364,7 @@ void image_series::updating()
         child->set_input(visibility, "config.visible", true);
         if(!is_volume)
         {
-            child->set_input(m_transparency.lock().get_shared(), "config.transparency", true);
+            child->set_input(m_transparency.const_lock().get_shared(), "config.transparency", true);
         }
 
         m_child_visibility.emplace(id, std::move(visibility));
@@ -420,9 +477,21 @@ void image_series::updating()
         }
 
         service::config_t child_config = this->get_config();
+        std::string registration_transform_id;
         if(m_representation == representation_t::negato2d)
         {
             child_config.put("config.<xmlattr>.orientation", m_orientation);
+        }
+
+        if(m_representation != representation_t::negato2d
+           && m_registration_matrix.const_lock() && (!is_volume || m_registration_image_id.const_lock()))
+        {
+            registration_transform_id = this->create_registration_transform(id);
+            child_config.put(sight::viz::scene3d::transformable::TRANSFORM_CONFIG, registration_transform_id);
+        }
+        else
+        {
+            child_config.put(sight::viz::scene3d::transformable::TRANSFORM_CONFIG, this->get_transform_id());
         }
 
         if(is_volume)
@@ -459,6 +528,11 @@ void image_series::updating()
             if(const auto config = this->get_config().get_child_optional("landmarks"); config)
             {
                 landmark_config = *config;
+            }
+
+            if(!registration_transform_id.empty())
+            {
+                landmark_config.put(sight::viz::scene3d::transformable::TRANSFORM_CONFIG, registration_transform_id);
             }
 
             landmarks->configure(landmark_config);
@@ -538,21 +612,155 @@ void image_series::updating()
         }
     }
 
+    this->update_registration();
+    this->update_image_result();
     this->set_visible(this->visible());
 
     m_selection_initialized = true;
+
     this->update_done();
     this->request_render();
 }
 
 //-----------------------------------------------------------------------------
 
+void image_series::update_image_result()
+{
+    if(m_representation != representation_t::negato2d)
+    {
+        return;
+    }
+
+    const auto image = m_image_result.const_lock();
+    if(!image || !data::helper::medical_image::check_image_validity(image.get_shared()) || m_children.empty())
+    {
+        if(m_image_result_child)
+        {
+            m_image_result_connections.disconnect();
+            this->unregister_service(m_image_result_child);
+            m_image_result_child.reset();
+            m_image_result_tf.reset();
+        }
+
+        return;
+    }
+
+    const auto opacity = m_image_result_opacity.const_lock();
+    m_image_result_transparency->value() = 1. - std::clamp(opacity ? opacity->value() : 0.5, 0., 1.);
+    m_image_result_transparency->async_emit(data::signals::MODIFIED);
+    const auto reference = m_registration_background_image.const_lock().get_shared();
+
+    if(m_image_result_child)
+    {
+        m_image_result_connections.disconnect();
+        if(reference)
+        {
+            m_image_result_connections.connect(
+                reference,
+                data::image::signals::SLICE_INDEX_MODIFIED,
+                m_image_result_child,
+                negato::slots::SLICE_INDEX
+            );
+        }
+
+        return;
+    }
+
+    auto transfer_function = data::transfer_function::sptr {};
+    if(const auto transfer_functions = m_image_transfer_functions.const_lock(); (transfer_functions && reference))
+    {
+        transfer_function = transfer_functions->get<data::transfer_function>(reference->get_id());
+    }
+
+    if(!transfer_function)
+    {
+        const auto fallback = m_tf.const_lock();
+        if(fallback)
+        {
+            transfer_function = std::make_shared<data::transfer_function>();
+            transfer_function->deep_copy(fallback.get_shared());
+        }
+        else
+        {
+            transfer_function = data::transfer_function::create_default_tf(image->type());
+        }
+    }
+
+    m_image_result_tf               = transfer_function;
+    m_image_result_visible->value() = this->is_image_result_visible(this->visible());
+
+    auto child = this->register_service<sight::viz::scene3d::adaptor>(
+        "sight::module::viz::scene3d::adaptor::negato2d"
+    );
+    child->set_input(image.get_shared(), "data.image", true);
+    child->set_inout(m_image_result_tf, "data.tf", true);
+    child->set_input(m_image_result_transparency, "config.transparency", true);
+    child->set_input(m_image_result_visible, "config.visible", true);
+
+    service::config_t child_config = this->get_config();
+    child_config.put("config.<xmlattr>.orientation", m_orientation);
+    child_config.put("config.<xmlattr>.interactive", false);
+    child_config.put("config.<xmlattr>.priority", child_config.get<int>("config.<xmlattr>.priority", 1) + 1);
+    child_config.put("config.<xmlattr>.border", false);
+    child_config.put("config.<xmlattr>.cross", false);
+    child_config.put("config.<xmlattr>.query_flags", "0x0");
+    child_config.put(
+        "config.<xmlattr>.depth_bias",
+        child_config.get<double>("config.<xmlattr>.depth_bias", 0.)
+        + 0.0001 * static_cast<double>(m_children.size() + 1)
+    );
+
+    child->configure(child_config);
+    child->set_id(this->get_id(), child->get_id());
+    child->set_render_service(this->render_service());
+    child->set_layer_id(this->layer_id());
+    child->start().wait();
+    m_image_result_child = std::move(child);
+
+    if(reference)
+    {
+        m_image_result_connections.connect(
+            reference,
+            data::image::signals::SLICE_INDEX_MODIFIED,
+            m_image_result_child,
+            negato::slots::SLICE_INDEX
+        );
+    }
+}
+
+//-----------------------------------------------------------------------------
+
 void image_series::set_visible(bool _visible)
 {
+    if(m_image_result_child)
+    {
+        const bool show_result = this->is_image_result_visible(_visible);
+        m_image_result_visible->value() = show_result;
+        m_image_result_child->update_visibility(show_result);
+    }
+
+    const auto [background, foreground] = this->registration_overlay_images();
     for(const auto& [id, visible] : m_image_visibility)
     {
-        this->set_child_visibility(id, _visible && visible);
+        this->set_child_visibility(
+            id,
+            background.empty() ? _visible && visible : _visible && (id == background || id == foreground)
+        );
     }
+}
+
+//-----------------------------------------------------------------------------
+
+bool image_series::is_image_result_visible(bool _visible) const
+{
+    const auto background = m_registration_background_image.const_lock();
+    if(!_visible || !m_overlay_enabled || !background)
+    {
+        return false;
+    }
+
+    const auto it = m_image_visibility.find(background->get_id());
+    return it != m_image_visibility.end() && it->second;
 }
 
 //-----------------------------------------------------------------------------
@@ -572,10 +780,7 @@ void image_series::set_child_visibility(const std::string& _image_id, bool _visi
 
 //-----------------------------------------------------------------------------
 
-void image_series::set_image_visibility(
-    std::string _image_id,
-    bool _visible
-)
+void image_series::set_image_visibility(std::string _image_id, bool _visible)
 {
     const bool exclusive_visibility = m_representation == representation_t::negato2d
                                       || m_comparison_mode.lock()->value();
@@ -592,7 +797,12 @@ void image_series::set_image_visibility(
         m_image_visibility[_image_id] = _visible;
     }
 
-    this->set_visible(this->visible());
+    if(m_representation == representation_t::negato2d && _visible)
+    {
+        this->select_registration_image(_image_id);
+    }
+
+    this->update_registration();
     if(const auto landmarks = m_landmarks.find(_image_id); landmarks != m_landmarks.end())
     {
         landmarks->second->slot("set_image_visibility")->run(_image_id, _visible);
@@ -604,6 +814,111 @@ void image_series::set_image_visibility(
     }
 
     this->request_render();
+}
+
+//-----------------------------------------------------------------------------
+
+void image_series::select_registration_image(const std::string& _image_id)
+{
+    const auto selected_image = m_registration_image_id.lock();
+    if(selected_image && selected_image->value() != _image_id)
+    {
+        selected_image->value() = _image_id;
+        selected_image->async_emit(data::signals::MODIFIED);
+    }
+}
+
+//-----------------------------------------------------------------------------
+
+std::pair<std::string, std::string> image_series::registration_overlay_images() const
+{
+    const auto visible = m_registration_overlay_visible.const_lock();
+    if(m_representation != representation_t::negato3d || !visible || !visible->value())
+    {
+        return {};
+    }
+
+    const auto background = m_registration_background_image.const_lock().get_shared();
+    const auto foreground = m_registration_foreground_image.const_lock().get_shared();
+    if(!background || !foreground || background == foreground
+       || !m_children.contains(background->get_id()) || !m_children.contains(foreground->get_id()))
+    {
+        return {};
+    }
+
+    return {background->get_id(), foreground->get_id()};
+}
+
+//-----------------------------------------------------------------------------
+
+std::string image_series::create_registration_transform(const std::string& _image_id)
+{
+    const auto transform_id = this->gen_id("image_registration_" + _image_id);
+    auto matrix             = std::make_shared<data::matrix4>(data::matrix4::identity());
+    auto transform_adaptor  = this->register_service<sight::viz::scene3d::adaptor>(
+        "sight::module::viz::scene3d::adaptor::transform",
+        this->gen_id("image_registration_transform_" + _image_id)
+    );
+    transform_adaptor->set_inout(matrix, "data.transform", true);
+
+    service::config_t config;
+    config.put(sight::viz::scene3d::transformable::TRANSFORM_CONFIG, transform_id);
+    transform_adaptor->configure(config);
+    transform_adaptor->set_render_service(this->render_service());
+    transform_adaptor->set_layer_id(this->layer_id());
+    transform_adaptor->start().wait();
+
+    m_registration_transforms.emplace(
+        _image_id,
+        registration_transform {.m_matrix = std::move(matrix), .m_adaptor = std::move(transform_adaptor)
+        });
+    return transform_id;
+}
+
+//-----------------------------------------------------------------------------
+
+void image_series::update_registration()
+{
+    std::string selected_image_id;
+    auto registration = data::matrix4::identity();
+    if(const auto matrix = m_registration_matrix.const_lock(); matrix)
+    {
+        registration = matrix->values();
+    }
+
+    if(m_representation != representation_t::negato2d)
+    {
+        const auto background     = m_registration_background_image.const_lock();
+        const auto foreground     = m_registration_foreground_image.const_lock();
+        const auto selected_image = m_registration_image_id.const_lock();
+        if(background && foreground && background->get_id() != foreground->get_id()
+           && m_children.contains(background->get_id()) && m_children.contains(foreground->get_id()))
+        {
+            selected_image_id = foreground->get_id();
+        }
+        else if(selected_image)
+        {
+            selected_image_id = selected_image->value();
+        }
+    }
+
+    for(const auto& [id, transform] : m_registration_transforms)
+    {
+        const auto values = id == selected_image_id ? registration : data::matrix4::identity();
+        {
+            data::mt::locked_ptr matrix(transform.m_matrix);
+            if(*matrix == values)
+            {
+                continue;
+            }
+
+            *matrix = values;
+        }
+
+        transform.m_matrix->async_emit(data::signals::MODIFIED);
+    }
+
+    this->set_visible(this->visible());
 }
 
 //-----------------------------------------------------------------------------
@@ -630,12 +945,16 @@ void image_series::set_group_visibility(std::string _group_name, bool _visible)
 template<typename ... Args>
 void image_series::forward_to_children(const std::string& _slot, const Args& ... _args)
 {
+    const auto background = this->registration_overlay_images().first;
+
     for(const auto& [id, child] : m_children)
     {
-        const auto visibility = m_image_visibility.find(id);
+        const auto visibility    = m_image_visibility.find(id);
+        const bool child_visible = background.empty() ? visibility != m_image_visibility.end() && visibility->second
+                                                      : id == background;
         const auto child_slot = child->slot(_slot);
 
-        if(visibility != m_image_visibility.end() && visibility->second && child_slot)
+        if(child_visible && child_slot)
         {
             child_slot->run(_args ...);
         }
@@ -678,12 +997,8 @@ void image_series::update_slices_from_world(double _x, double _y, double _z)
 
 //-----------------------------------------------------------------------------
 
-void image_series::set_slice_index(int _axial_index, int _frontal_index, int _sagittal_index)
+void image_series::set_slice_index(int /*_axial_index*/, int /*_frontal_index*/, int /*_sagittal_index*/)
 {
-    static_cast<void>(_axial_index);
-    static_cast<void>(_frontal_index);
-    static_cast<void>(_sagittal_index);
-
     if(m_representation != representation_t::volume)
     {
         this->request_render();
@@ -692,11 +1007,8 @@ void image_series::set_slice_index(int _axial_index, int _frontal_index, int _sa
 
 //-----------------------------------------------------------------------------
 
-void image_series::set_slice_type(int _from, int _to)
+void image_series::set_slice_type(int /*_from*/, int /*_to*/)
 {
-    static_cast<void>(_from);
-    static_cast<void>(_to);
-
     if(m_representation != representation_t::volume)
     {
         this->request_render();
@@ -718,6 +1030,13 @@ void image_series::set_slice_orientation(std::string _image_id, int _axis)
                 static_cast<negato2d::axis_t>(_axis)
             );
         }
+
+        if(m_image_result_child)
+        {
+            std::static_pointer_cast<negato2d>(m_image_result_child)->set_orientation(
+                static_cast<negato2d::axis_t>(_axis)
+            );
+        }
     }
 }
 
@@ -727,7 +1046,7 @@ void image_series::set_transparency(double _transparency)
 {
     if(m_representation == representation_t::negato3d)
     {
-        this->forward_to_children(slots::SET_TRANSPARENCY, _transparency);
+        this->forward_to_children(negato3d::slots::SET_TRANSPARENCY, _transparency);
     }
 }
 

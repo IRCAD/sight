@@ -55,6 +55,7 @@
         <parameters>
             <param name="input" default="" />
             <param name="flythrough_path_group" default="Path" />
+            <param name="registration_group" default="registration" />
         </parameters>
         <config>
             <!-- ******************************* Objects declaration ****************************** -->
@@ -62,10 +63,17 @@
             <object uid="series_set" type="sight::data::series_set" />
             <object uid="model_series" type="sight::data::model_series" deferred="true" />
             <object uid="display_models" type="sight::data::model_series" deferred="true" />
-            <object uid="comparison_left_image" type="sight::data::image_series" deferred="true" />
-            <object uid="comparison_right_image" type="sight::data::image_series" deferred="true" />
+            <object uid="image_order" type="sight::data::boolean" value="false" />
             <object uid="comparison_left_model" type="sight::data::model_series" deferred="true" />
             <object uid="comparison_right_model" type="sight::data::model_series" deferred="true" />
+            <object uid="registration_reference_image" type="sight::data::image_series" deferred="true" />
+            <object uid="registration_moving_image" type="sight::data::image_series" deferred="true" />
+            <object uid="registration_overlay_visible" type="sight::data::boolean" value="false" />
+            <object uid="image_registration_matrix" type="sight::data::matrix4" />
+            <object uid="registration_edit_image_id" type="sight::data::string" value="" />
+            <object uid="registration_reference_count" type="sight::data::integer" value="0" />
+            <object uid="registration_moving_count" type="sight::data::integer" value="0" />
+            <object uid="image_result_opacity" type="sight::data::real" value="0.5" />
             <object uid="pacs_series_set" type="sight::data::series_set" />
             <object uid="image" type="sight::data::image_series" deferred="true" />
             <object uid="extruded_meshes" type="sight::data::model_series" />
@@ -106,8 +114,6 @@
             </object>
 
             <!-- ******************************* UI declaration *********************************** -->
-
-            <object uid="negato_3d_transparency" type="sight::data::real" value="0.0" />
 
             <service uid="main_view" type="sight::module::ui::frame">
                 <gui>
@@ -168,11 +174,13 @@
                     <layout type="sight::ui::layout::overlay">
                         <view />
                         <view x="25%" y="5%" height="50" width="50%" />
+                        <view x="10%" y="10" height="120" width="80%" visible="false" />
                     </layout>
                 </gui>
                 <registry>
                     <view wid="scene_view" />
                     <view sid="progress_bar_srv" />
+                    <view sid="registration_instructions_zone" />
                 </registry>
             </service>
 
@@ -355,12 +363,13 @@
                         <orientation value="vertical" />
                         <view proportion="0" QSSClass="view_background" />
                         <view proportion="0" QSSClass="view_background" />
-                        <spacer />
+                        <view proportion="1" />
                     </layout>
                 </gui>
                 <registry>
                     <view sid="comparison_side_by_side_tools_container" />
-                    <view sid="tf_parameter_view" />
+                    <view sid="comparison_overlay_tools_container" />
+                    <view wid="comparison_panel_filler" />
                 </registry>
             </service>
 
@@ -380,11 +389,200 @@
                 <gui>
                     <layout type="sight::ui::layout::line">
                         <orientation value="vertical" />
-                        <view proportion="0" caption="comparison side by side" />
+                        <view proportion="0" />
+                        <view proportion="1" caption="Side by side" />
                     </layout>
                 </gui>
                 <registry>
+                    <view sid="image_order_view" />
+                    <view sid="comparison_side_by_side_container" />
+                </registry>
+            </service>
+
+            <service uid="comparison_side_by_side_container" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" />
+                        <view proportion="0" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="side_by_side_mode_act" />
                     <view sid="comparison_side_by_side_2D_container" />
+                </registry>
+            </service>
+
+            <service uid="image_order_view" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" caption="Image order" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="image_order_settings" />
+                </registry>
+            </service>
+
+            <service uid="comparison_overlay_tools_container" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" caption="Overlay" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="comparison_overlay_container" />
+                </registry>
+            </service>
+
+            <service uid="side_by_side_mode_act" type="sight::module::ui::qt::com::signal_button">
+                <config>
+                    <radio>true</radio>
+                    <radio_group>comparison_mode</radio_group>
+                    <radio_size>14</radio_size>
+                    <text>Side by side</text>
+                    <checked>true</checked>
+                </config>
+            </service>
+
+            <service uid="comparison_overlay_container" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" />
+                        <view proportion="0" />
+                        <view proportion="0" />
+                        <view proportion="0" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="overlay_mode_act" />
+                    <view sid="registration_fiducials_tools_container" />
+                    <view sid="comparison_overlay_toolbar_container" />
+                    <view sid="tf_parameter_view" />
+                </registry>
+            </service>
+
+            <service uid="overlay_mode_act" type="sight::module::ui::qt::com::signal_button">
+                <config>
+                    <radio>true</radio>
+                    <radio_group>comparison_mode</radio_group>
+                    <radio_size>14</radio_size>
+                    <text>Overlay</text>
+                </config>
+            </service>
+
+            <service uid="registration_instructions_zone" type="sight::module::ui::qt::notification_zone">
+                <properties notification_icon_size="24" />
+            </service>
+
+            <service uid="registration_instructions_srv" type="sight::module::ui::notification_composer">
+                <information id="overlay_registration" duration="10000">
+                    <message
+                    ><![CDATA[
+                        <div style="font-size: 15pt;">
+                        Place at least <b>3 points</b> on the reference image,
+                        then the corresponding points on the moving image.<br/>
+                        Both images must have <b>the same number of points</b>.<br/>
+                        Then click on <b>Registration</b>.
+                        </div>
+                    ]]></message>
+                </information>
+            </service>
+
+            <service uid="registration_fiducials_tools_container" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="0" />
+                        <view proportion="0" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="registration_reference_tools_container" />
+                    <view sid="registration_moving_tools_container" />
+                </registry>
+            </service>
+
+            <service uid="registration_reference_tools_container" type="sight::module::ui::view">
+                <gui>
+                    <toolbar align="top" />
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <toolbar sid="registration_fiducials_references_toolbar" />
+                </registry>
+            </service>
+
+            <service uid="registration_moving_tools_container" type="sight::module::ui::view">
+                <gui>
+                    <toolbar align="top" />
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <toolbar sid="registration_fiducials_moving_toolbar" />
+                </registry>
+            </service>
+
+            <service uid="registration_fiducials_references_toolbar" type="sight::module::ui::toolbar">
+                <gui>
+                    <layout>
+                        <menu_item name="Add registration fiducials reference" icon="sight::module::ui::icons/fiducial.svg" style="check" />
+                        <menu_item name="Reset reference fiducials" icon="sight::module::ui::icons/reset.svg" />
+                        <separator size="8" />
+                        <editor />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="registration_fiducials_reference_act" />
+                    <menu_item sid="reset_reference_fiducials_act" />
+                    <editor sid="registration_reference_count_srv" />
+                </registry>
+            </service>
+
+            <service uid="registration_fiducials_moving_toolbar" type="sight::module::ui::toolbar">
+                <gui>
+                    <layout>
+                        <menu_item name="Add registration fiducials moving" icon="sight::module::ui::icons/fiducial.svg" style="check" />
+                        <menu_item name="Reset moving fiducials" icon="sight::module::ui::icons/reset.svg" />
+                        <separator size="8" />
+                        <editor />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="registration_fiducials_moving_act" />
+                    <menu_item sid="reset_moving_fiducials_act" />
+                    <editor sid="registration_moving_count_srv" />
+                </registry>
+            </service>
+
+            <service uid="image_registration_tools_act" type="sight::module::ui::modify_layout">
+                <config>
+                    <show sid="registration_fiducials_tools_container" />
+                </config>
+            </service>
+
+            <service uid="hide_registration_tools_act" type="sight::module::ui::modify_layout">
+                <config>
+                    <hide sid="registration_fiducials_tools_container" />
+                </config>
+            </service>
+
+            <service uid="comparison_overlay_toolbar_container" type="sight::module::ui::view">
+                <gui>
+                    <toolbar align="top" />
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <toolbar sid="comparison_overlay_toolbar" />
                 </registry>
             </service>
 
@@ -424,6 +622,20 @@
                 </gui>
                 <registry>
                     <toolbar sid="comparison_side_by_side_2D_toolbar" />
+                </registry>
+            </service>
+
+            <service uid="comparison_overlay_toolbar" type="sight::module::ui::toolbar">
+                <gui>
+                    <layout>
+                        <menu_item name="Registration" />
+                        <menu_item name="Reset registration" />
+                        <orientation value="vertical" />
+                    </layout>
+                </gui>
+                <registry>
+                    <menu_item sid="registration_act" />
+                    <menu_item sid="reset_registration_act" />
                 </registry>
             </service>
 
@@ -501,11 +713,11 @@
                     <layout type="sight::ui::layout::line">
                         <orientation value="vertical" />
                         <view proportion="0" />
-                        <spacer />
+                        <view proportion="0" />
                     </layout>
                 </gui>
                 <registry>
-                    <view sid="transparency_parameter_srv" />
+                    <view sid="image_result_opacity_srv" />
                 </registry>
             </service>
 
@@ -559,6 +771,13 @@
 
             <service uid="open_folder_act" type="sight::module::ui::action" />
             <service uid="open_files_act" type="sight::module::ui::action" />
+            <service uid="reset_registration_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+
+            <service uid="registration_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
 
             <!--comparison options-->
             <service uid="axial_sagittal_frontal_act" type="sight::module::ui::action">
@@ -701,6 +920,21 @@
                 <state enabled="true" />
             </service>
 
+            <service uid="registration_fiducials_reference_act" type="sight::module::ui::action">
+                <state checked="false" enabled="false" />
+            </service>
+
+            <service uid="registration_fiducials_moving_act" type="sight::module::ui::action">
+                <state checked="false" enabled="false" />
+            </service>
+
+            <service uid="reset_reference_fiducials_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+            <service uid="reset_moving_fiducials_act" type="sight::module::ui::action">
+                <state enabled="false" />
+            </service>
+
             <service uid="box_widget_visibility_act" type="sight::module::ui::action">
                 <state enabled="false" checked="${volume_parameters}.widgets" />
             </service>
@@ -746,15 +980,35 @@
                 <state enabled="false" />
             </service>
 
+            <service uid="registration_reference_count_srv" type="sight::module::ui::qt::text_status">
+                <in key="string" uid="registration_reference_count" />
+                <prefix minimum="3" color_at_least="green" />
+                <suffix>/3</suffix>
+                <size>20pt</size>
+                <color_suffix>white</color_suffix>
+            </service>
+
+            <service uid="registration_moving_count_srv" type="sight::module::ui::qt::text_status">
+                <in key="string" uid="registration_moving_count" />
+                <prefix minimum="3" color_at_least="green" />
+                <suffix>/3</suffix>
+                <color_suffix>white</color_suffix>
+                <size>20pt</size>
+            </service>
+
             <!-- ************************ Configuration launchers ********************************* -->
 
             <service uid="image_split_views_cfg" type="sight::app::config_launcher">
                 <config id="sight::config::viz::scene3d::image_split_views" />
                 <object name="model_series" uid="display_models" optional="true" />
-                <object name="comparison_left_image" uid="comparison_left_image" optional="true" />
-                <object name="comparison_right_image" uid="comparison_right_image" optional="true" />
                 <object name="comparison_left_model" uid="comparison_left_model" optional="true" />
                 <object name="comparison_right_model" uid="comparison_right_model" optional="true" />
+                <object name="registration_matrix" uid="image_registration_matrix" />
+                <object name="registration_reference_image" uid="registration_reference_image" optional="true" />
+                <object name="registration_moving_image" uid="registration_moving_image" optional="true" />
+                <object name="registration_overlay_visible" uid="registration_overlay_visible" optional="true" />
+                <object name="registration_edit_image_id" uid="registration_edit_image_id" />
+                <object name="image_result_opacity" uid="image_result_opacity" />
                 <object name="image" uid="image" optional="true" />
                 <object name="series_set" uid="series_set" />
                 <object name="volume_tf" uid="volume_tf" optional="true" />
@@ -774,12 +1028,12 @@
                 <object name="axis_visibility_left" uid="${axis_visibility_left}" />
                 <object name="axis_visibility_right" uid="${axis_visibility_right}" />
                 <object name="volume_parameters" uid="${volume_parameters}" />
-                <object name="negato_3d_transparency" uid="${negato_3d_transparency}" />
                 <object name="flythrough_camera_distance" uid="flythrough_camera_distance" />
                 <object name="flythrough_camera_speed" uid="flythrough_camera_speed" />
                 <object name="flythrough_camera_direction" uid="flythrough_camera_direction" />
                 <param name="WID_PARENT" value="scene_view" />
                 <param name="flythrough_path_group" value="${flythrough_path_group}" />
+                <param name="registration_group" value="${registration_group}" />
                 <param name="follow_view_axes" value="true" />
                 <channel name="box_widget_reset" uid="box_widget_reset" />
                 <channel name="shape_extruder_enable_tool" uid="shape_extruder_enable_tool" />
@@ -812,6 +1066,14 @@
                 <channel name="volume_comparison" uid="volume_comparison" />
                 <channel name="comparison_left_visibility" uid="comparison_left_visibility" />
                 <channel name="comparison_right_visibility" uid="comparison_right_visibility" />
+                <channel name="registration_action" uid="registration_action" />
+                <channel name="registration_reset" uid="registration_reset" />
+                <channel name="comparison_overlay_visibility" uid="comparison_overlay_visibility" />
+                <channel name="comparison_left_pane_visible" uid="comparison_left_pane_visible" />
+                <channel name="comparison_right_pane_visible" uid="comparison_right_pane_visible" />
+                <channel name="check_registration_instructions" uid="check_registration_instructions" />
+                <channel name="registration_instructions_needed" uid="registration_instructions_needed" />
+                <channel name="compute_image" uid="compute_image" />
             </service>
 
             <!-- TF manager -->
@@ -844,11 +1106,17 @@
             <service uid="image_manager_widget_srv" type="sight::module::ui::qt::series::image_manager_widget">
                 <in key="series_set" uid="series_set" />
                 <in key="model_series" uid="model_series" />
-                <out key="comparison_left_image" uid="comparison_left_image" />
-                <out key="comparison_right_image" uid="comparison_right_image" />
+                <inout key="registration_edit_image_id" uid="registration_edit_image_id" />
+                <inout key="registration_reference_count" uid="registration_reference_count" />
+                <inout key="registration_moving_count" uid="registration_moving_count" />
+                <inout key="image_order" uid="image_order" />
+                <out key="registration_reference_image" uid="registration_reference_image" />
+                <out key="registration_moving_image" uid="registration_moving_image" />
                 <out key="comparison_left_model" uid="comparison_left_model" />
                 <out key="comparison_right_model" uid="comparison_right_model" />
-                <config thumbnail_width="130" thumbnail_height="96" thumbnail_color="#00000000" />
+                <inout key="registration_overlay_visible" uid="registration_overlay_visible" />
+
+                <config thumbnail_width="130" thumbnail_height="96" thumbnail_color="#00000000" registration_fiducial_size="5.0" registration_group="${registration_group}" />
             </service>
 
             <!-- Extract the model or the image from the series -->
@@ -886,11 +1154,16 @@
                 <inout key="image_series" uid="image" />
                 <advanced>true</advanced>
                 <excluded_group>${flythrough_path_group}</excluded_group>
+                <excluded_group>${registration_group}</excluded_group>
             </service>
 
-            <!-- Transparency for the 3D negato -->
-            <service uid="transparency_parameter_srv" type="sight::module::ui::qt::settings">
-                <item data="${negato_3d_transparency}" name="Negatoscope opacity" key="transparency" min="0.0" max="1.0" reset="false" widget="slider" />
+            <service uid="image_result_opacity_srv" type="sight::module::ui::qt::settings">
+                <config enabled="false" />
+                <item data="${image_result_opacity}" name="2D foreground opacity" key="opacity" min="0.0" max="1.0" reset="false" widget="slider" />
+            </service>
+
+            <service uid="image_order_settings" type="sight::module::ui::qt::settings">
+                <item data="${image_order}" name="Reverse" key="image_order" widget="switch_button" reset="false" />
             </service>
 
             <service uid="progress_bar_srv" type="sight::module::ui::qt::progress_bar">
@@ -1184,8 +1457,35 @@
                 <slot>draw_path_act/uncheck</slot>
             </connect>
 
+            <connect channel="registration_reset">
+                <signal>reset_registration_act/clicked</signal>
+                <slot>image_manager_widget_srv/reset_registration</slot>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>registration_act/disable</slot>
+                <slot>image_result_opacity_srv/disable</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/registration_editing_available</signal>
+                <slot>registration_fiducials_reference_act/set_enabled</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/registration_reset_available</signal>
+                <slot>reset_registration_act/set_enabled</slot>
+            </connect>
+
+            <connect channel="registration_action">
+                <signal>registration_act/clicked</signal>
+                <slot>registration_act/disable</slot>
+                <slot>image_manager_widget_srv/registration_requested</slot>
+            </connect>
+
             <connect>
                 <signal>2D_act/updated</signal>
+                <slot>side_by_side_mode_act/check</slot>
+                <slot>image_manager_widget_srv/update_comparison_mode</slot>
                 <slot>3D_act/uncheck</slot>
                 <slot>axial_sagittal_frontal_act/uncheck</slot>
                 <slot>2D_act/check</slot>
@@ -1211,12 +1511,71 @@
                 <slot>2D_act/check</slot>
             </connect>
 
+            <connect channel="check_registration_instructions">
+                <signal>overlay_mode_act/checked</signal>
+            </connect>
+
+            <connect>
+                <signal>overlay_mode_act/is_checked</signal>
+                <slot>image_manager_widget_srv/set_overlay_mode</slot>
+            </connect>
+
+            <connect channel="comparison_overlay_visibility">
+                <signal>image_manager_widget_srv/comparison_overlay_visible</signal>
+            </connect>
+
+            <connect channel="comparison_left_pane_visible">
+                <signal>image_manager_widget_srv/comparison_left_pane_visible</signal>
+            </connect>
+
+            <connect channel="comparison_right_pane_visible">
+                <signal>image_manager_widget_srv/comparison_right_pane_visible</signal>
+            </connect>
+
+            <connect channel="registration_instructions_needed">
+                <slot>registration_instructions_zone/show</slot>
+                <slot>registration_instructions_srv/show_overlay_registration</slot>
+            </connect>
+
+            <connect>
+                <signal>overlay_mode_act/unchecked</signal>
+                <slot>registration_instructions_srv/cancel_overlay_registration</slot>
+                <slot>registration_instructions_zone/hide</slot>
+            </connect>
+
+            <connect>
+                <signal>registration_instructions_srv/notification_created</signal>
+                <slot>registration_instructions_zone/add_notification</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/registration_invalidated</signal>
+                <slot>registration_act/disable</slot>
+                <slot>image_result_opacity_srv/disable</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/comparison_overlay_requested</signal>
+                <slot>registration_act/enable</slot>
+            </connect>
+
+            <connect channel="registration_images_changed">
+                <signal>image_manager_widget_srv/registration_images_changed</signal>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>image_result_opacity_srv/disable</slot>
+            </connect>
+
             <connect channel="toggle_comparison_models_3d_view">
                 <signal>image_manager_widget_srv/comparison_side_by_side_model_series_validated</signal>
             </connect>
 
             <connect channel="restore_normal_view">
                 <signal>image_manager_widget_srv/comparison_deactivated</signal>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_reference_act/disable</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/disable</slot>
                 <slot>2D_act/disable</slot>
                 <slot>2D_act/uncheck</slot>
                 <slot>3D_act/disable</slot>
@@ -1233,7 +1592,66 @@
                 <signal>image_manager_widget_srv/comparison_right_selected</signal>
             </connect>
 
+            <connect>
+                <signal>registration_fiducials_reference_act/is_checked</signal>
+                <slot>image_manager_widget_srv/edit_registration_reference</slot>
+                <slot>reset_reference_fiducials_act/set_enabled</slot>
+            </connect>
+            <connect>
+                <signal>registration_fiducials_reference_act/checked</signal>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>overlay_mode_act/check</slot>
+                <slot>landmarks_edit_mode_act/uncheck</slot>
+            </connect>
+            <connect>
+                <signal>registration_fiducials_moving_act/is_checked</signal>
+                <slot>image_manager_widget_srv/edit_registration_moving</slot>
+                <slot>reset_moving_fiducials_act/set_enabled</slot>
+            </connect>
+            <connect>
+                <signal>registration_fiducials_moving_act/checked</signal>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>overlay_mode_act/check</slot>
+                <slot>landmarks_edit_mode_act/uncheck</slot>
+            </connect>
+            <connect>
+                <signal>reset_reference_fiducials_act/clicked</signal>
+                <slot>image_manager_widget_srv/reset_registration_reference</slot>
+            </connect>
+            <connect>
+                <signal>reset_moving_fiducials_act/clicked</signal>
+                <slot>image_manager_widget_srv/reset_registration_moving</slot>
+            </connect>
+            <connect>
+                <signal>image_manager_widget_srv/comparison_side_by_side_validated</signal>
+                <slot>image_registration_tools_act/update</slot>
+                <slot>overlay_mode_act/enable</slot>
+            </connect>
+            <connect>
+                <signal>image_manager_widget_srv/comparison_side_by_side_model_series_validated</signal>
+                <slot>hide_registration_tools_act/update</slot>
+                <slot>registration_act/disable</slot>
+                <slot>side_by_side_mode_act/check</slot>
+                <slot>overlay_mode_act/uncheck</slot>
+                <slot>overlay_mode_act/disable</slot>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_reference_act/disable</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/disable</slot>
+            </connect>
+
             <!-- Manage landmarks -->
+
+            <connect>
+                <signal>image_manager_widget_srv/moving_fiducials_available</signal>
+                <slot>registration_fiducials_moving_act/enable</slot>
+            </connect>
+
+            <connect>
+                <signal>image_manager_widget_srv/moving_fiducials_unavailable</signal>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/disable</slot>
+            </connect>
 
             <connect channel="world_coords_landmarks">
                 <signal>annotation_srv/send_world_coord</signal>
@@ -1241,6 +1659,12 @@
 
             <connect channel="landmarks_edit_mode">
                 <signal>landmarks_edit_mode_act/is_checked</signal>
+            </connect>
+
+            <connect>
+                <signal>landmarks_edit_mode_act/checked</signal>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
             </connect>
 
             <connect channel="landmarks_group_selected">
@@ -1288,6 +1712,23 @@
                 <slot>3D_act/disable</slot>
                 <slot>axial_sagittal_frontal_act/disable</slot>
                 <slot>comparison_manager_act/update</slot>
+            </connect>
+
+            <connect channel="compute_image">
+                <slot>registration_instructions_srv/cancel_overlay_registration</slot>
+                <slot>registration_instructions_zone/hide</slot>
+                <slot>overlay_mode_act/check</slot>
+                <slot>2D_act/check</slot>
+                <slot>3D_act/uncheck</slot>
+                <slot>axial_sagittal_frontal_act/uncheck</slot>
+                <slot>image_manager_widget_srv/show_registration_background</slot>
+                <slot>registration_fiducials_reference_act/uncheck</slot>
+                <slot>registration_fiducials_reference_act/disable</slot>
+                <slot>registration_fiducials_moving_act/uncheck</slot>
+                <slot>registration_fiducials_moving_act/disable</slot>
+                <slot>image_manager_widget_srv/reset_registration_reference</slot>
+                <slot>image_manager_widget_srv/reset_registration_moving</slot>
+                <slot>image_result_opacity_srv/enable</slot>
             </connect>
 
             <update uid="data_manager_act" />

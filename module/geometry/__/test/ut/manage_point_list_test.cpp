@@ -19,13 +19,20 @@
  *
  ***********************************************************************/
 
+#include <core/com/slot.hpp>
+#include <core/thread/worker.hpp>
+
 #include <data/matrix4.hpp>
 #include <data/point_list.hpp>
 #include <data/tools/picking_info.hpp>
 
 #include <service/op.hpp>
 
+#include <utest/wait.hpp>
+
 #include <doctest/doctest.h>
+
+#include <atomic>
 
 namespace
 {
@@ -74,6 +81,33 @@ public:
 
 TEST_SUITE("sight::module::geometry::manage_point_list")
 {
+    TEST_CASE_FIXTURE(context, "clear_notifies_removal_without_clearing_other_list")
+    {
+        context other;
+        set_config("");
+        other.set_config("");
+        srv->slot("pick")->run(sight::data::tools::picking_info {});
+        srv->slot("pick")->run(sight::data::tools::picking_info {});
+        other.srv->slot("pick")->run(sight::data::tools::picking_info {});
+
+        auto removed      = std::make_shared<std::atomic_size_t>(0);
+        auto modified     = std::make_shared<std::atomic_bool>(false);
+        auto removed_slot = sight::core::com::new_slot(
+            [removed](sight::data::point::sptr){++*removed;});
+        auto modified_slot = sight::core::com::new_slot([modified](){*modified = true;});
+        removed_slot->set_worker(sight::core::thread::get_default_worker());
+        modified_slot->set_worker(sight::core::thread::get_default_worker());
+        point_list->signal(sight::data::point_list::signals::POINT_REMOVED)->connect(removed_slot);
+        point_list->signal(sight::data::signals::MODIFIED)->connect(modified_slot);
+
+        srv->slot("clear")->run();
+        CHECK(point_list->empty());
+        CHECK(other.point_list->size() == 1);
+        SIGHT_TEST_WAIT(removed->load() == 2 && modified->load());
+        CHECK(removed->load() == 2);
+        CHECK(modified->load());
+    }
+
     TEST_CASE_FIXTURE(context, "update_test")
     {
         auto input_point = std::make_shared<sight::data::matrix4>();

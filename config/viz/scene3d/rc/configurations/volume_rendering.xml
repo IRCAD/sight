@@ -18,8 +18,16 @@
         <object uid="flythrough_camera_distance" type="sight::data::real" />
         <object uid="flythrough_camera_speed" type="sight::data::integer" />
         <object uid="flythrough_camera_direction" type="sight::data::integer" />
+        <object uid="registration_matrix" type="sight::data::matrix4" optional="true" />
+        <object uid="registration_image_id" type="sight::data::string" optional="true" />
+        <object uid="registration_reference_image" type="sight::data::image_series" optional="true" deferred="true" />
+        <object uid="registration_moving_image" type="sight::data::image_series" optional="true" deferred="true" />
+        <object uid="registration_edit_image_id" type="sight::data::string" optional="true" />
+        <object uid="registration_overlay_visible" type="sight::data::boolean" optional="true" value="false" />
 
         <param name="WID_PARENT" />
+        <param name="initial_fiducial_group" default="Group_0" />
+        <param name="registration_group" default="registration" />
         <param name="flythrough_path_group" default="Path" />
         <param name="follow_view_axes" default="false" />
         <param name="maximized" default="false" />
@@ -27,6 +35,7 @@
         <param name="comparison_mode" default="false" />
 
         <channel name="toggle_view_visibility" />
+        <channel name="restore_view" optional="true" />
         <channel name="box_widget_reset" />
         <channel name="shape_extruder_enable_tool" />
         <channel name="shape_extruder_tool_disabled" />
@@ -160,9 +169,9 @@
                 <layer id="defaultLayer" transparency="Default">
                     <adaptor uid="grid_adp" />
                     <adaptor uid="global_camera_adp" />
+
                     <adaptor uid="trackball_interactor_adp" />
                     <adaptor uid="fly_camera_adp" />
-                    <adaptor uid="picker_interactor_adp" />
                     <adaptor uid="model_series_adp" />
                     <adaptor uid="image_negato3d_adp" />
                     <adaptor uid="image_volume_adp" />
@@ -202,10 +211,6 @@
             <config priority="0" />
         </service>
 
-        <service uid="picker_interactor_adp" type="sight::module::viz::scene3d::adaptor::picker">
-            <config queryMask="0x40000000" priority="1" />
-        </service>
-
         <service uid="model_series_adp" type="sight::module::viz::scene3d::adaptor::model_series">
             <data model="${model_series}" />
             <config query_flags="0x40000000" autoresetcamera="true" visible="${model_visibility}" />
@@ -215,6 +220,11 @@
             <data series="${series_set}" />
             <data tf="${volume_tf}" />
             <data transfer_functions="${image_transfer_functions}" />
+            <data registration_image_id="${registration_image_id}" />
+            <data registration_matrix="${registration_matrix}" />
+            <data registration_reference_image="${registration_reference_image}" />
+            <data registration_moving_image="${registration_moving_image}" />
+            <data registration_overlay_visible="${registration_overlay_visible}" />
             <data extrudedMeshes="${extruded_meshes}" />
             <data extruded_meshes_by_image="${extruded_meshes_by_image}" />
             <volume_rendering>
@@ -234,7 +244,7 @@
                 <config sat_size_ratio="${volume_parameters}.sat_size_ratio" />
             </volume_rendering>
             <landmarks>
-                <config fontSize="16" priority="4" initialGroup="Group_0" initialSize="10.0" viewDistance="allSlices" />
+                <config fontSize="16" priority="4" registration_group="${registration_group}" initialGroup="${initial_fiducial_group}" initialSize="10.0" viewDistance="allSlices" />
             </landmarks>
             <ruler>
                 <config font_size="16" query_flags="0x40000000" always_display_all="true" priority="3" radius="1.5" />
@@ -246,12 +256,18 @@
             <data series="${series_set}" />
             <data tf="${volume_tf}" />
             <data transfer_functions="${image_transfer_functions}" />
+            <data registration_image_id="${registration_image_id}" />
+            <data registration_matrix="${registration_matrix}" />
+            <data registration_reference_image="${registration_reference_image}" />
+            <data registration_moving_image="${registration_moving_image}" />
+            <data registration_overlay_visible="${registration_overlay_visible}" />
             <config representation="negato3d" query_flags="0x40000000" interactive="true" priority="2" visible="${negato_visibility}" depth_bias="0.000001" transparency="${negato_3d_transparency}" comparison_mode="${comparison_mode}" />
         </service>
 
         <service uid="landmarks_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::point">
             <data imageSeries="${image}" />
-            <config fontSize="16" priority="4" initialGroup="Group_0" initialSize="10.0" viewDistance="allSlices" modify="group" />
+            <data registration_edit_image_id="${registration_edit_image_id}" />
+            <config fontSize="16" priority="4" registration_group="${registration_group}" initialGroup="${initial_fiducial_group}" initialSize="10.0" viewDistance="allSlices" modify="group" />
         </service>
 
         <service uid="path_adp" type="sight::module::viz::scene3d_qt::adaptor::fiducials::path">
@@ -471,6 +487,11 @@
         <connect>
             <signal>snapshot_act/clicked</signal>
             <slot>image_writer_srv/update</slot>
+        </connect>
+
+        <connect channel="${restore_view}">
+            <slot>maximize_act/show</slot>
+            <slot>restore_act/hide</slot>
         </connect>
 
         <!-- Enlarge CT view by double-clicking it -->

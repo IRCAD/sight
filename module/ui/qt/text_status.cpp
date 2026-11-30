@@ -33,7 +33,8 @@ namespace sight::module::ui::qt
 
 text_status::text_status() :
     m_label_static_text(new QLabel()),
-    m_suffix_value(new QLabel())
+    m_suffix_value(new QLabel()),
+    m_prefix_value(new QLabel())
 {
     new_slot(slots::SET_DOUBLE_PARAMETER, &text_status::set_double_parameter, this);
     new_slot(slots::SET_INT_PARAMETER, &text_status::set_int_parameter, this);
@@ -54,24 +55,24 @@ void text_status::configuring()
     const auto word_wrap = config.get<bool>("word_wrap", false);
     m_decimals = config.get<int>("decimals", m_decimals);
 
-    QString color = "red";
-
-    if(const auto color_cfg = config.get_optional<std::string>("color"); color_cfg.has_value())
+    const auto color        = config.get<std::string>("color", "red");
+    const auto color_suffix = config.get<std::string>("color_suffix", color);
+    m_prefix_color_below    = QString::fromStdString(config.get<std::string>("color_prefix", color));
+    m_prefix_color_at_least = QString::fromStdString(
+        config.get<std::string>("prefix.<xmlattr>.color_at_least", "green")
+    );
+    m_prefix_minimum.reset();
+    if(const auto minimum = config.get_optional<double>("prefix.<xmlattr>.minimum"); minimum)
     {
-        const QString txt_color = QString::fromStdString(color_cfg.value());
-        if(!txt_color.isEmpty())
-        {
-            color = txt_color;
-        }
+        m_prefix_minimum = *minimum;
     }
 
-    const QString stylesheet = " color: " + color + ";"
-                               + "font-size: " + QString::fromStdString(size) + ";"
-                               + "font-weight: " + QString::fromStdString(weight) + ";";
+    m_text_style = "font-size: " + QString::fromStdString(size) + ";font-weight: "
+                   + QString::fromStdString(weight) + ";padding: 0px;";
+    const auto stylesheet_prefix = m_text_style + "color: " + m_prefix_color_below + ";";
 
     m_label_value = new QLabel();
-    m_label_value->setStyleSheet(m_label_value->styleSheet() + stylesheet);
-
+    m_label_value->setStyleSheet(stylesheet_prefix);
     m_label_value->setWordWrap(word_wrap);
     // Wrapped values fill the row instead of sharing spare width with empty prefix/suffix labels.
     if(word_wrap)
@@ -79,18 +80,12 @@ void text_status::configuring()
         m_label_value->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     }
 
-    if(const auto label = config.get_optional<std::string>("label"); label.has_value())
-    {
-        const QString txt = QString::fromStdString(label.value());
-        m_label_static_text->setText(QString(txt));
-        m_label_static_text->setStyleSheet(m_label_static_text->styleSheet() + stylesheet);
-    }
-
-    if(const auto suffix = config.get_optional<std::string>("suffix"); suffix.has_value())
-    {
-        m_suffix_value->setText(QString::fromStdString(*suffix));
-        m_suffix_value->setStyleSheet(m_suffix_value->styleSheet() + stylesheet);
-    }
+    m_label_static_text->setText(QString::fromStdString(config.get<std::string>("label", "")));
+    m_label_static_text->setStyleSheet(m_text_style + "color: " + QString::fromStdString(color) + ";");
+    m_suffix_value->setText(QString::fromStdString(config.get<std::string>("suffix", "")));
+    m_suffix_value->setStyleSheet(m_text_style + "color: " + QString::fromStdString(color_suffix) + ";");
+    m_prefix_value->setText(QString::fromStdString(config.get<std::string>("prefix", "")));
+    m_prefix_value->setStyleSheet(stylesheet_prefix);
 }
 
 //------------------------------------------------------------------------------
@@ -102,12 +97,21 @@ void text_status::starting()
     auto* const layout = new QHBoxLayout();
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
+    if(!m_label_value->wordWrap())
+    {
+        layout->setAlignment(Qt::AlignLeft);
+    }
+
     layout->addWidget(m_label_static_text);
     layout->addWidget(m_label_value);
+    layout->addWidget(m_prefix_value);
     layout->addWidget(m_suffix_value);
 
     auto qt_container = std::dynamic_pointer_cast<sight::ui::qt::container::widget>(this->get_container());
     qt_container->set_layout(layout);
+    m_label_static_text->setVisible(!m_label_static_text->text().isEmpty());
+    m_prefix_value->setVisible(!m_prefix_value->text().isEmpty());
+    m_suffix_value->setVisible(!m_suffix_value->text().isEmpty());
 
     this->updating();
 }
@@ -142,6 +146,7 @@ void text_status::updating()
             SIGHT_ERROR("Provided data does inherit from data::string_serializable, it cannot be displayed as string.");
         }
 
+        this->update_prefix_color();
         m_label_value->parentWidget()->adjustSize();
     }
 }
@@ -160,6 +165,7 @@ void text_status::set_int_parameter(int _val)
     QString str;
     str.setNum(_val);
     m_label_value->setText(str);
+    this->update_prefix_color();
 }
 
 //------------------------------------------------------------------------------
@@ -169,6 +175,7 @@ void text_status::set_double_parameter(double _val)
     QString str;
     str.setNum(_val, 'f', m_decimals);
     m_label_value->setText(str);
+    this->update_prefix_color();
 }
 
 //------------------------------------------------------------------------------
@@ -177,6 +184,7 @@ void text_status::set_bool_parameter(bool _val)
 {
     QString str(_val ? "ON" : "OFF");
     m_label_value->setText(str);
+    this->update_prefix_color();
 }
 
 //------------------------------------------------------------------------------
@@ -184,6 +192,24 @@ void text_status::set_bool_parameter(bool _val)
 void text_status::set_string_parameter(std::string _val)
 {
     m_label_value->setText(QString::fromStdString(_val));
+    this->update_prefix_color();
+}
+
+//------------------------------------------------------------------------------
+
+void text_status::update_prefix_color()
+{
+    if(!m_prefix_minimum)
+    {
+        return;
+    }
+
+    bool numeric      = false;
+    const auto value  = m_label_value->text().toDouble(&numeric);
+    const auto& color = numeric && value >= *m_prefix_minimum ? m_prefix_color_at_least : m_prefix_color_below;
+    const auto style  = m_text_style + "color: " + color + ";";
+    m_label_value->setStyleSheet(style);
+    m_prefix_value->setStyleSheet(style);
 }
 
 //------------------------------------------------------------------------------

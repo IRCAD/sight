@@ -20,7 +20,7 @@
  *
  ***********************************************************************/
 
-#include "images_substract.hpp"
+#include "substract.hpp"
 
 #include <filter/image/substract.hpp>
 
@@ -31,41 +31,39 @@ namespace sight::module::filter::image
 
 //------------------------------------------------------------------------------
 
-images_substract::images_substract() :
+substract::substract() :
     filter(has_signals::signals())
 {
 }
 
 //------------------------------------------------------------------------------
 
-void images_substract::configuring()
+void substract::configuring()
 {
 }
 
 //------------------------------------------------------------------------------
 
-void images_substract::starting()
+void substract::starting()
 {
 }
 
 //------------------------------------------------------------------------------
 
-void images_substract::stopping()
+void substract::stopping()
 {
 }
 
 //------------------------------------------------------------------------------
 
-void images_substract::updating()
+void substract::updating()
 {
-    core::type requested_type = core::type::INT16;
-
     const auto image1 = m_image1.lock();
     const auto image2 = m_image2.lock();
     auto image_result = m_result.lock();
 
     // Test if the both images have the same type and it is signed short.
-    const bool is_same_type = (image1->type() == image2->type() && image1->type() == requested_type);
+    const bool is_same_type = (image1->type() == image2->type());
 
     if(is_same_type)
     {

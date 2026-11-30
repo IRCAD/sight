@@ -185,8 +185,13 @@ void landmarks::configuring()
 
     m_advanced_mode = config.get<bool>(ADVANCED_CONFIG, false);
 
-    m_text           = config.get<std::string>(TEXT_CONFIG, m_text);
-    m_excluded_group = config.get<std::string>(EXCLUDED_GROUP_CONFIG, "");
+    m_text = config.get<std::string>(TEXT_CONFIG, m_text);
+    m_excluded_groups.clear();
+    const auto groups = config.equal_range(EXCLUDED_GROUP_CONFIG);
+    for(auto it = groups.first ; it != groups.second ; ++it)
+    {
+        m_excluded_groups.insert(it->second.get_value<std::string>());
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -315,7 +320,7 @@ void landmarks::updating()
 
         for(const auto& name : image_series->get_fiducials()->get_point_fiducials_group_names())
         {
-            if(name == m_excluded_group)
+            if(m_excluded_groups.contains(name))
             {
                 continue;
             }
@@ -416,7 +421,7 @@ void landmarks::on_group_name_edited(QTreeWidgetItem* _item, int _column)
 
             _item->setText(0, old_group_name);
         }
-        else if(new_group_name.toStdString() == m_excluded_group)
+        else if(m_excluded_groups.contains(new_group_name.toStdString()))
         {
             _item->setText(0, old_group_name);
         }
@@ -849,7 +854,7 @@ void landmarks::on_remove_selection()
 
 void landmarks::add_point(std::string _group_name) const
 {
-    if(_group_name == m_excluded_group)
+    if(m_excluded_groups.contains(_group_name))
     {
         return;
     }
@@ -898,7 +903,7 @@ void landmarks::add_point(std::string _group_name) const
 
 void landmarks::add_group(std::string _name) const
 {
-    if(_name == m_excluded_group)
+    if(m_excluded_groups.contains(_name))
     {
         return;
     }
@@ -939,7 +944,7 @@ void landmarks::add_group(std::string _name) const
 
 void landmarks::remove_group(std::string _name) const
 {
-    if(_name == m_excluded_group)
+    if(m_excluded_groups.contains(_name))
     {
         return;
     }
@@ -964,7 +969,7 @@ void landmarks::remove_group(std::string _name) const
 
 void landmarks::remove_point(std::string _group_name, std::size_t _index) const
 {
-    if(_group_name == m_excluded_group)
+    if(m_excluded_groups.contains(_group_name))
     {
         return;
     }
@@ -984,7 +989,7 @@ void landmarks::remove_point(std::string _group_name, std::size_t _index) const
 
 void landmarks::rename_group(std::string _old_name, std::string _new_name) const
 {
-    if(_old_name == m_excluded_group)
+    if(m_excluded_groups.contains(_old_name))
     {
         return;
     }
@@ -1006,7 +1011,7 @@ void landmarks::rename_group(std::string _old_name, std::string _new_name) const
 
 void landmarks::modify_group(std::string _name) const
 {
-    if(_name == m_excluded_group)
+    if(m_excluded_groups.contains(_name))
     {
         return;
     }
@@ -1060,7 +1065,7 @@ void landmarks::modify_group(std::string _name) const
 
 void landmarks::modify_point(std::string _group_name, std::size_t _index) const
 {
-    if(_group_name == m_excluded_group)
+    if(m_excluded_groups.contains(_group_name))
     {
         return;
     }
@@ -1102,7 +1107,7 @@ void landmarks::modify_point(std::string _group_name, std::size_t _index) const
 
 void landmarks::select_point(std::string _group_name, std::size_t _index) const
 {
-    if(_group_name == m_excluded_group)
+    if(m_excluded_groups.contains(_group_name))
     {
         return;
     }
@@ -1159,7 +1164,7 @@ void landmarks::select_point(std::string _group_name, std::size_t _index) const
 
 void landmarks::deselect_point(std::string _group_name, std::size_t /*unused*/) const
 {
-    if(_group_name == m_excluded_group)
+    if(m_excluded_groups.contains(_group_name))
     {
         return;
     }

@@ -26,6 +26,7 @@
 
 #include <data/boolean.hpp>
 #include <data/image.hpp>
+#include <data/image_series.hpp>
 #include <data/integer.hpp>
 #include <data/map.hpp>
 #include <data/matrix4.hpp>
@@ -36,11 +37,15 @@
 #include <data/transfer_function.hpp>
 
 #include <viz/scene3d/adaptor.hpp>
+#include <viz/scene3d/transformable.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace sight::module::viz::scene3d::adaptor
 {
@@ -75,6 +80,7 @@ namespace sight::module::viz::scene3d::adaptor
  * - \b set_slice_type(int, int): redraws after an orientation change.
  * - \b set_slice_orientation(string, int): aligns a 2D image plane with its camera.
  * - \b set_transparency(double): changes negato3d transparency.
+ * - \b set_overlay_mode(bool): show the registered result in 2D only when overlay comparison is enabled.
  *
  * @section XML XML Configuration
  * @code{.xml}
@@ -107,12 +113,19 @@ namespace sight::module::viz::scene3d::adaptor
  * - \b data.series [sight::data::series_set]: image series to display.
  * - \b data.tf [sight::data::transfer_function] (optional): fallback copied for each new child when
  *   `data.transfer_functions` is not provided.
+ * - \b data.registration_matrix [sight::data::matrix4] (optional): matrix applied to the selected image in 3D views.
+ * - \b data.registration_reference_image [sight::data::image_series] (optional): background image for overlay.
+ * - \b data.registration_moving_image [sight::data::image_series] (optional): foreground image transformed by the
+ *   registration matrix.
+ * - \b data.registration_overlay_visible [sight::data::boolean] (optional): displays the selected image pair as an
+ *   overlay in negato3d mode.
  * - \b data.extrudedMeshes [sight::data::model_series] (optional): meshes used to build the cropping mask of each
  *   volume.
  *
  * @subsection In-Out In-Out
  * - \b data.transfer_functions [sight::data::map] (optional): transfer functions indexed by image ID. Missing entries
  *   are created by the service and entries associated with removed images are erased.
+ * - \b data.registration_image_id [sight::data::string] (optional): image selected in 2D for registration in 3D.
  * - \b data.extruded_meshes_by_image [sight::data::map] (optional): cropping meshes indexed by image ID. Overrides
  *   `data.extrudedMeshes`; entries are created for new images and erased when their image is removed.
  *
@@ -140,7 +153,8 @@ namespace sight::module::viz::scene3d::adaptor
  * - \b auto_reset_camera (optional, bool, default=true): reset the camera at image update.
  * - \b transform (optional, string, default=""): transform applied to the child adaptor's scene node.
  */
-class image_series final : public sight::viz::scene3d::adaptor
+class image_series final : public sight::viz::scene3d::adaptor,
+                           public sight::viz::scene3d::transformable
 {
 public:
 
@@ -165,6 +179,8 @@ public:
         static inline const slot_key_t SET_TRANSPARENCY         = "set_transparency";
         static inline const slot_key_t FORWARD_PICKED_VOXEL     = "forward_picked_voxel";
         static inline const slot_key_t RESET_CLIPPING_BOX       = "reset_clipping_box";
+        static inline const slot_key_t UPDATE_REGISTRATION      = "update_registration";
+        static inline const slot_key_t UPDATE_IMAGE_RESULT      = "update_image_result";
     };
 
     image_series() noexcept;
@@ -181,6 +197,7 @@ protected:
     void starting() final;
 
     void stopping() final;
+    void swapping(std::string_view _key) final;
 
     void updating() final;
 
@@ -195,6 +212,14 @@ private:
         negato3d
     };
 
+    struct registration_transform
+    {
+        data::matrix4::sptr m_matrix;
+        sight::viz::scene3d::adaptor::sptr m_adaptor;
+    };
+
+    /// Release cached image adaptors and data after unregistering the child services.
+    void clear_children();
     void set_image_visibility(std::string _image_id, bool _visible);
     void set_group_visibility(std::string _group_name, bool _visible);
     void set_child_visibility(const std::string& _image_id, bool _visible);
@@ -205,10 +230,19 @@ private:
     void set_slice_orientation(std::string _image_id, int _axis);
     void set_transparency(double _transparency);
     void forward_picked_voxel(std::string _text);
+    void select_registration_image(const std::string& _image_id);
+    std::pair<std::string, std::string> registration_overlay_images() const;
+    std::string create_registration_transform(const std::string& _image_id);
+    void update_registration();
+
+    void update_image_result();
+    [[nodiscard]] bool is_image_result_visible(bool _visible) const;
+
     template<typename ... Args>
     void forward_to_children(const std::string& _slot, const Args& ... _args);
 
     std::unordered_map<std::string, data::matrix4::sptr> m_clipping_matrices;
+    std::unordered_map<std::string, registration_transform> m_registration_transforms;
     std::unordered_map<std::string, sight::service::base::sptr> m_extruders;
     representation_t m_representation {representation_t::volume};
     std::string m_orientation {"axial"};
@@ -221,14 +255,34 @@ private:
     std::set<std::string> m_hidden_groups;
     std::unordered_map<std::string, data::boolean::sptr> m_child_visibility;
     std::unordered_map<std::string, sight::viz::scene3d::adaptor::sptr> m_children;
+    sight::viz::scene3d::adaptor::sptr m_image_result_child;
+    data::transfer_function::sptr m_image_result_tf;
+    data::real::sptr m_image_result_transparency {std::make_shared<data::real>(0.5)};
+    data::boolean::sptr m_image_result_visible {std::make_shared<data::boolean>(false)};
+    bool m_overlay_enabled {false};
     std::unordered_map<std::string, data::image::sptr> m_masks;
     core::com::helper::sig_slot_connection m_child_connections;
+    core::com::helper::sig_slot_connection m_image_result_connections;
 
     ptr_in<data::series_set> m_series {this, "data.series"};
 
     ptr_inout<data::transfer_function> m_tf {this, "data.tf", true};
 
     ptr_inout<data::map> m_image_transfer_functions {this, "data.transfer_functions", true};
+
+    ptr_inout<data::string> m_registration_image_id {this, "data.registration_image_id", std::nullopt};
+
+    ptr_in<data::matrix4> m_registration_matrix {this, "data.registration_matrix", true};
+
+    ptr_in<data::image_series> m_registration_background_image {this, "data.registration_reference_image", true};
+
+    ptr_in<data::image_series> m_registration_foreground_image {this, "data.registration_moving_image", true};
+
+    ptr_in<data::boolean> m_registration_overlay_visible {this, "data.registration_overlay_visible", false};
+
+    ptr_in<data::image> m_image_result {this, "data.image_result", true};
+
+    ptr_in<data::real> m_image_result_opacity {this, "data.image_result_opacity", 0.5};
 
     ptr_in<data::model_series> m_extruded_meshes {this, "data.extrudedMeshes", true};
 
@@ -269,8 +323,6 @@ private:
     ptr_in<data::integer> m_priority {this, "config.priority", 2};
 
     ptr_in<data::boolean> m_auto_reset_camera {this, "config.autoresetcamera", true};
-
-    ptr_in<data::string> m_transform {this, "config.transform", {}};
 };
 
 } // namespace sight::module::viz::scene3d::adaptor

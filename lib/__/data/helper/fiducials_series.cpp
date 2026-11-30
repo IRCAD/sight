@@ -1,6 +1,6 @@
 /************************************************************************
  *
- * Copyright (C) 2023-2025 IRCAD France
+ * Copyright (C) 2023-2026 IRCAD France
  *
  * This file is part of Sight.
  *
@@ -21,8 +21,38 @@
 
 #include "fiducials_series.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace sight::data::helper
 {
+
+//------------------------------------------------------------------------------
+
+std::optional<fiducials_series::named_points_t> fiducials_series::points_in_group(
+    const data::fiducials_series& _fiducials,
+    std::string_view _group
+)
+{
+    named_points_t points;
+    for(const auto& point : _fiducials.query_fiducials(std::nullopt, data::fiducials_series::shape::point, _group))
+    {
+        if(!point.m_fiducial_identifier || point.m_fiducial_identifier->empty()
+           || !point.m_contour_data || point.m_contour_data->size() != 3
+           || !std::ranges::all_of(*point.m_contour_data, [](double _value){return std::isfinite(_value);}))
+        {
+            return std::nullopt;
+        }
+
+        const auto& position = *point.m_contour_data;
+        if(!points.emplace(*point.m_fiducial_identifier, std::array {position[0], position[1], position[2]}).second)
+        {
+            return std::nullopt;
+        }
+    }
+
+    return points;
+}
 
 //------------------------------------------------------------------------------
 

@@ -1,0 +1,4 @@
+sight_add_target(module_filter_point_ut TYPE TEST)
+
+add_dependencies(module_filter_point_ut module_filter_point module_service module_data)
+target_link_libraries(module_filter_point_ut PUBLIC service data)

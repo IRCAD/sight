@@ -315,6 +315,9 @@
         <service>sight::module::ui::qt::series::image_manager_widget</service>
         <object>sight::data::series_set</object>
         <object>sight::data::model_series</object>
+        <object key="registration_reference_image">sight::data::image_series</object>
+        <object key="registration_moving_image">sight::data::image_series</object>
+        <object key="registration_overlay_visible">sight::data::boolean</object>
         <desc>Displays image-series thumbnails and images associated with mesh reconstructions.</desc>
     </extension>
 

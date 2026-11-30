@@ -23,8 +23,10 @@
 #include <core/type.hpp>
 #include <data/image.hpp>
 #include <data/image_series.hpp>
+#include <data/matrix4.hpp>
 #include <data/real.hpp>
 #include <data/series_set.hpp>
+#include <data/string.hpp>
 #include <service/op.hpp>
 #include <utest/service_fixture.hpp>
 
@@ -91,11 +93,12 @@ struct negato_settings_fixture : sight::utest::service_fixture
 
     //------------------------------------------------------------------------------
 
-    void add_image()
+    sight::data::image_series::sptr add_image()
     {
         auto image = std::make_shared<sight::data::image_series>();
         image->resize({4, 4, 4}, sight::core::type::UINT8, sight::data::image::gray_scale);
         m_series->push_back(image);
+        return image;
     }
 
     //------------------------------------------------------------------------------
@@ -145,5 +148,84 @@ TEST_SUITE("sight::module::viz::scene3d::adaptor::image_series")
         check_children(0);
         m_service->start().get();
         check_children(2);
+    }
+
+    TEST_CASE_FIXTURE(negato_settings_fixture, "registration_moves_only_the_selected_image")
+    {
+        const auto first  = add_image();
+        const auto second = add_image();
+        auto matrix       = std::make_shared<sight::data::matrix4>();
+        auto selected     = std::make_shared<sight::data::string>(first->get_id());
+        (*matrix)(0, 3) = 12.;
+        m_service->set_input(matrix, "data.registration_matrix");
+        m_service->set_inout(selected, "data.registration_image_id");
+        m_service->start().get();
+
+        const auto check_translation = [&](const std::string& _image_id, double _translation)
+                                       {
+                                           const auto transforms = sight::service::get_services(
+                                               "sight::module::viz::scene3d::adaptor::transform"
+                                           );
+                                           REQUIRE(transforms.size() == 2);
+                                           bool found = false;
+                                           for(const auto& transform : transforms)
+                                           {
+                                               if(transform->get_id().ends_with(
+                                                      "image_registration_transform_"
+                                                      + _image_id
+                                               ))
+                                               {
+                                                   const auto value = transform->inout<sight::data::matrix4>(
+                                                       "data.transform"
+                                                   ).lock();
+                                                   REQUIRE(value);
+                                                   CHECK((*value)(0, 3) == _translation);
+                                                   found = true;
+                                               }
+                                           }
+
+                                           CHECK(found);
+                                       };
+        check_translation(first->get_id(), 12.);
+        check_translation(second->get_id(), 0.);
+        selected->set_value(second->get_id());
+        m_service->slot("update_registration")->run();
+        check_translation(first->get_id(), 0.);
+        check_translation(second->get_id(), 12.);
+    }
+
+    TEST_CASE_FIXTURE(negato_settings_fixture, "result_opacity_updates_the_2d_overlay")
+    {
+        const auto background = add_image();
+        auto result           = std::make_shared<sight::data::image>();
+        auto opacity          = std::make_shared<sight::data::real>(0.25);
+        result->resize({4, 4, 4}, sight::core::type::UINT8, sight::data::image::gray_scale);
+        m_service->set_input(background, "data.registration_reference_image");
+        m_service->set_input(result, "data.image_result");
+        m_service->set_input(opacity, "data.image_result_opacity");
+        m_service->set_config("<config representation='negato2d' autoresetcamera='false' interactive='false'/>");
+        m_service->configure();
+        m_service->start().get();
+
+        const auto children = sight::service::get_services("sight::module::viz::scene3d::adaptor::negato2d");
+        REQUIRE(children.size() == 2);
+        sight::service::base::sptr overlay;
+        for(const auto& child : children)
+        {
+            if(child->input<sight::data::image>("data.image").lock().get_shared() == result)
+            {
+                overlay = child;
+            }
+        }
+
+        REQUIRE(overlay);
+        for(const double value : {0., 0.5, 1.})
+        {
+            opacity->set_value(value);
+            m_service->update().get();
+            const auto transparency = overlay->input<sight::data::real>("config.transparency").lock();
+            REQUIRE(transparency);
+            CHECK(transparency->value() == 1. - value);
+        }
     }
 }

@@ -162,7 +162,14 @@ point::point() noexcept
         {
             (m_edit_mode& edit_mode::edit) == edit_mode::edit ? disable_edit_mode() : enable_edit_mode();
         });
-    new_slot(slots::CHANGE_EDIT_MODE, [this](bool _edit_mode){_edit_mode ? enable_edit_mode() : disable_edit_mode();});
+    new_slot(
+        slots::CHANGE_EDIT_MODE,
+        [this](bool _edit_mode)
+        {
+            m_normal_edit_mode = _edit_mode;
+            this->apply_registration_edit();
+        });
+    new_slot(slots::APPLY_REGISTRATION_EDIT, &point::apply_registration_edit, this);
     new_slot(slots::ENABLE_MOVE_MODE, &point::enable_move_mode, this);
     new_slot(slots::DISABLE_MOVE_MODE, &point::disable_move_mode, this);
     new_slot(
@@ -270,8 +277,9 @@ void point::configuring()
     }
 
     // Initial group
-    m_current_group = config.get<std::string>(s_INITIAL_GROUP, m_current_group);
-    m_initial_group = m_current_group;
+    m_current_group      = config.get<std::string>(s_INITIAL_GROUP, m_current_group);
+    m_initial_group      = m_current_group;
+    m_registration_group = config.get<std::string>(CONFIG + "registration_group", m_registration_group);
 
     // Initial color
     auto color = std::make_shared<sight::data::color>();
@@ -365,6 +373,7 @@ void point::starting()
     m_contextual_menu = new QWidget(parent_widget);
     m_contextual_menu->setStyleSheet(".QWidget {background-color: none;}");
     m_contextual_menu->hide();
+    this->apply_registration_edit();
     auto* layout = new QHBoxLayout;
     QIcon trash_bin_icon(QString::fromStdString(
                              core::runtime::get_module_resource_file_path(
@@ -450,7 +459,8 @@ service::connections_t point::auto_connections() const
         {m_image_series, data::has_fiducials::signals::POINT_DESELECTED, private_slots::DESELECT_POINT},
 
         {m_image_series, data::image::signals::SLICE_TYPE_MODIFIED, private_slots::SLICE_TYPE},
-        {m_image_series, data::image::signals::SLICE_INDEX_MODIFIED, private_slots::SLICE_INDEX}
+        {m_image_series, data::image::signals::SLICE_INDEX_MODIFIED, private_slots::SLICE_INDEX},
+        {m_registration_edit_image_id, data::signals::MODIFIED, slots::APPLY_REGISTRATION_EDIT}
     } + adaptor::auto_connections();
 }
 
@@ -738,7 +748,15 @@ void point::rename_group(std::string _old_group_name, std::string _new_group_nam
 
 void point::set_current_group(std::string _group_name)
 {
-    m_current_group = _group_name.empty() ? INITIAL_GROUP_NAME : _group_name;
+    const auto group = _group_name.empty() ? std::string(INITIAL_GROUP_NAME) : _group_name;
+    if(m_registration_edit_mode)
+    {
+        m_previous_registration_group = group;
+    }
+    else
+    {
+        m_current_group = group;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1308,7 +1326,7 @@ void point::configure_fiducials(sight::viz::scene3d::fiducials_configuration _co
 {
     if(_configuration.group)
     {
-        m_current_group = *_configuration.group;
+        this->set_current_group(*_configuration.group);
     }
 
     if(_configuration.color)
@@ -1392,7 +1410,10 @@ void point::enable_edit_mode()
         m_event_filter = std::make_unique<hide_contextual_menu_when_focus_out>(parent_widget, m_contextual_menu);
     }
 
-    async_emit(signals::EDIT_MODE_CHANGED, true);
+    if(!m_registration_edit_mode)
+    {
+        async_emit(signals::EDIT_MODE_CHANGED, true);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1426,7 +1447,44 @@ void point::disable_edit_mode()
             });
     }
 
-    async_emit(signals::EDIT_MODE_CHANGED, false);
+    if(!m_registration_edit_mode)
+    {
+        async_emit(signals::EDIT_MODE_CHANGED, false);
+    }
+}
+
+//------------------------------------------------------------------------------
+
+void point::apply_registration_edit()
+{
+    bool should_edit = false;
+    {
+        const auto selected_image_id = m_registration_edit_image_id.const_lock();
+        const auto image             = m_image_series.const_lock();
+        should_edit = selected_image_id && image && !selected_image_id->value().empty()
+                      && selected_image_id->value() == image->get_id();
+    }
+    if(should_edit && !m_registration_edit_mode)
+    {
+        m_previous_registration_group = m_current_group;
+        m_current_group               = m_registration_group;
+        m_registration_edit_mode      = true;
+    }
+    else if(!should_edit && m_registration_edit_mode)
+    {
+        m_current_group = m_previous_registration_group;
+        m_previous_registration_group.clear();
+        m_registration_edit_mode = false;
+    }
+
+    if(should_edit || m_normal_edit_mode)
+    {
+        this->enable_edit_mode();
+    }
+    else
+    {
+        this->disable_edit_mode();
+    }
 }
 
 //------------------------------------------------------------------------------

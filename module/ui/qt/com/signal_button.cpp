@@ -29,6 +29,9 @@
 
 #include <ui/qt/container/widget.hpp>
 
+#include <QButtonGroup>
+#include <QPushButton>
+#include <QRadioButton>
 #include <QVBoxLayout>
 #include <QVariant>
 
@@ -74,6 +77,9 @@ void signal_button::configuring()
     if(cfg.has_value())
     {
         m_checkable      = cfg->get<bool>("checkable", m_checkable);
+        m_radio          = cfg->get<bool>("radio", m_radio);
+        m_radio_group    = cfg->get<std::string>("radio_group", m_radio_group);
+        m_radio_size     = cfg->get<unsigned>("radio_size", m_radio_size);
         m_check_at_start = cfg->get<bool>("checked", m_check_at_start);
         m_enable         = cfg->get<bool>("enable", m_enable);
 
@@ -107,12 +113,41 @@ void signal_button::starting()
     auto qt_container = std::dynamic_pointer_cast<sight::ui::qt::container::widget>(this->get_container());
 
     auto* layout = new QVBoxLayout();
-    m_button = new QPushButton(QString::fromStdString(m_text));
+    if(m_radio)
+    {
+        m_button = new QRadioButton(QString::fromStdString(m_text));
+        if(m_radio_size > 0)
+        {
+            m_button->setStyleSheet(
+                QString("QRadioButton::indicator { width: %1px; height: %1px; border-radius: %2px; }")
+                .arg(m_radio_size).arg(m_radio_size / 2 + 2)
+            );
+        }
+    }
+    else
+    {
+        m_button = new QPushButton(QString::fromStdString(m_text));
+    }
+
     m_button->setEnabled(m_enable);
 
     m_button->setProperty("class", "signal-button");
     layout->addWidget(m_button);
     qt_container->set_layout(layout);
+
+    if(m_radio && !m_radio_group.empty())
+    {
+        auto* window          = qt_container->get_qt_container()->window();
+        const auto group_name = QString::fromStdString("sight_radio_group_" + m_radio_group);
+        auto* group           = window->findChild<QButtonGroup*>(group_name, Qt::FindDirectChildrenOnly);
+        if(group == nullptr)
+        {
+            group = new QButtonGroup(window);
+            group->setObjectName(group_name);
+        }
+
+        group->addButton(m_button);
+    }
 
     if(!m_tool_tip.empty())
     {
@@ -129,11 +164,12 @@ void signal_button::starting()
         m_button->setIconSize(QSize(static_cast<int>(m_icon_width), static_cast<int>(m_icon_height)));
     }
 
-    if(m_checkable)
+    if(m_checkable || m_radio)
     {
         m_button->setCheckable(true);
 
-        if(m_check_at_start)
+        const auto* group = m_button->group();
+        if(m_check_at_start || (group != nullptr && group->checkedButton() == nullptr))
         {
             m_button->setChecked(true);
             if(!m_text2.empty())
@@ -148,8 +184,8 @@ void signal_button::starting()
         }
     }
 
-    QObject::connect(m_button.data(), &QPushButton::clicked, this, &signal_button::on_clicked);
-    QObject::connect(m_button.data(), &QPushButton::toggled, this, &signal_button::on_toggled);
+    QObject::connect(m_button.data(), &QAbstractButton::clicked, this, &signal_button::on_clicked);
+    QObject::connect(m_button.data(), &QAbstractButton::toggled, this, &signal_button::on_toggled);
 
     if(m_joystick_alias != sight::io::joystick::joystick_t::unknown)
     {
@@ -254,7 +290,11 @@ void signal_button::set_checked(bool _checked)
 
     // properly check/uncheck the button when this method is called from the sight slot.
     this->blockSignals(true);
+    const bool auto_exclusive = m_button->autoExclusive();
+    // Radio buttons in separate views are unchecked through Sight connections.
+    m_button->setAutoExclusive(false);
     m_button->setChecked(_checked);
+    m_button->setAutoExclusive(auto_exclusive);
     this->blockSignals(false);
 }
 

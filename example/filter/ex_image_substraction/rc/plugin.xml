@@ -364,7 +364,7 @@
                 <config orientation="axial" label="index" display_axis_selector="true" display_step_buttons="false" />
             </service>
 
-            <service uid="imageSubstractSrv" type="sight::module::filter::image::images_substract">
+            <service uid="imageSubstractSrv" type="sight::module::filter::image::substract">
                 <input image1="${image1}" image2="${image2}" />
                 <output result="${imageResult}" />
             </service>

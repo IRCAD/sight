@@ -22,6 +22,7 @@
 
 #include "point_list_registration.hpp"
 
+#include <data/helper/fiducials_series.hpp>
 #include <data/matrix4.hpp>
 #include <data/point_list.hpp>
 
@@ -55,6 +56,7 @@ void point_list_registration::configuring()
 
     if(config)
     {
+        m_group = config->get<std::string>("group", "Registration");
         const std::string mode = config->get<std::string>("mode", "rigid");
 
         if(mode == "rigid")
@@ -99,16 +101,63 @@ void point_list_registration::stopping()
 
 void point_list_registration::compute_registration(core::clock::type /*timestamp*/)
 {
+    const auto reference_image  = m_reference_image.const_lock();
+    const auto registered_image = m_registered_image.const_lock();
+    if(reference_image || registered_image)
+    {
+        if(!reference_image || !registered_image || reference_image.get_shared() == registered_image.get_shared())
+        {
+            SIGHT_WARN("Select two different images for fiducial registration.");
+            return;
+        }
+
+        const auto reference = data::helper::fiducials_series::points_in_group(
+            *reference_image->get_fiducials(),
+            m_group
+        );
+        const auto moving = data::helper::fiducials_series::points_in_group(
+            *registered_image->get_fiducials(),
+            m_group
+        );
+        if(!reference || !moving || reference->size() < 3 || reference->size() != moving->size())
+        {
+            SIGHT_WARN("Registration requires at least three valid matching fiducials in both images.");
+            return;
+        }
+
+        auto source = vtkSmartPointer<vtkPoints>::New();
+        auto target = vtkSmartPointer<vtkPoints>::New();
+        source->SetDataTypeToDouble();
+        target->SetDataTypeToDouble();
+        for(const auto& [identifier, position] : *reference)
+        {
+            const auto match = moving->find(identifier);
+            if(match == moving->end())
+            {
+                SIGHT_WARN("Registration fiducial identifiers do not match between images.");
+                return;
+            }
+
+            source->InsertNextPoint(position.data());
+            target->InsertNextPoint(match->second.data());
+        }
+
+        this->register_points(source, target);
+        return;
+    }
+
     const auto registered_pl = m_registered_pl.lock();
-    SIGHT_ASSERT("No 'registeredPL' found", registered_pl);
+
     const auto reference_pl = m_reference_pl.lock();
-    SIGHT_ASSERT("No 'referencePL' found", reference_pl);
+    if(!registered_pl || !reference_pl)
+    {
+        SIGHT_WARN("Registration requires two images or two point lists.");
+        return;
+    }
 
     if(registered_pl->size() >= 3
        && registered_pl->size() == reference_pl->size())
     {
-        vtkSmartPointer<vtkLandmarkTransform> landmark_transform = vtkSmartPointer<vtkLandmarkTransform>::New();
-
         vtkSmartPointer<vtkPoints> source_pts = vtkSmartPointer<vtkPoints>::New();
         vtkSmartPointer<vtkPoints> target_pts = vtkSmartPointer<vtkPoints>::New();
 
@@ -149,69 +198,7 @@ void point_list_registration::compute_registration(core::clock::type /*timestamp
             }
         }
 
-        landmark_transform->SetSourceLandmarks(source_pts);
-        landmark_transform->SetTargetLandmarks(target_pts);
-
-        if(m_registration_mode == affine)
-        {
-            landmark_transform->SetModeToAffine();
-        }
-        else if(m_registration_mode == similarity)
-        {
-            landmark_transform->SetModeToSimilarity();
-        }
-        else
-        {
-            landmark_transform->SetModeToRigidBody();
-        }
-
-        landmark_transform->Update();
-
-        // Get the resulting transformation matrix (this matrix takes the source points to the target points)
-        vtkSmartPointer<vtkMatrix4x4> m = landmark_transform->GetMatrix();
-        m->Invert();
-
-        auto matrix = m_output.lock();
-        SIGHT_ASSERT("No 'output' found", matrix);
-
-        for(std::uint8_t l = 0 ; l < 4 ; ++l)
-        {
-            for(std::uint8_t c = 0 ; c < 4 ; ++c)
-            {
-                (*matrix)(l, c) = m->GetElement(l, c);
-            }
-        }
-
-        //compute RMSE
-        double error_value = 0.;
-
-        for(vtkIdType i = 0 ; i < source_pts->GetNumberOfPoints() ; ++i)
-        {
-            std::array<double, 3> p1 {};
-            source_pts->GetPoint(i, p1.data());
-            std::array<double, 3> p2 {};
-            target_pts->GetPoint(i, p2.data());
-
-            // to have homogeneous coordinates (x,y,z,w)
-            std::array p2_h {1., 1., 1., 1.};
-            std::ranges::copy(p2, std::begin(p2_h));
-
-            //p' = M*p
-            std::array<double, 4> new_p {};
-            m->MultiplyPoint(p2_h.data(), new_p.data());
-
-            error_value += std::sqrt(
-                ((p1[0] - new_p[0]) * (p1[0] - new_p[0]))
-                + ((p1[1] - new_p[1]) * (p1[1] - new_p[1]))
-                + ((p1[2] - new_p[2]) * (p1[2] - new_p[2]))
-            );
-        }
-
-        error_value /= static_cast<double>(source_pts->GetNumberOfPoints());
-
-        this->async_emit(signals::ERROR_COMPUTED, error_value);
-
-        matrix->async_emit(this, data::signals::MODIFIED);
+        this->register_points(source_pts, target_pts);
     }
     else
     {
@@ -236,6 +223,76 @@ void point_list_registration::compute_registration(core::clock::type /*timestamp
             );
         }
     }
+}
+
+// ----------------------------------------------------------------------------
+
+void point_list_registration::register_points(vtkPoints* _source_pts, vtkPoints* _target_pts)
+{
+    auto landmark_transform = vtkSmartPointer<vtkLandmarkTransform>::New();
+    landmark_transform->SetSourceLandmarks(_source_pts);
+    landmark_transform->SetTargetLandmarks(_target_pts);
+
+    if(m_registration_mode == affine)
+    {
+        landmark_transform->SetModeToAffine();
+    }
+    else if(m_registration_mode == similarity)
+    {
+        landmark_transform->SetModeToSimilarity();
+    }
+    else
+    {
+        landmark_transform->SetModeToRigidBody();
+    }
+
+    landmark_transform->Update();
+
+    // Get the resulting transformation matrix (this matrix takes the source points to the target points)
+    vtkSmartPointer<vtkMatrix4x4> m = landmark_transform->GetMatrix();
+    m->Invert();
+
+    auto matrix = m_output.lock();
+    SIGHT_ASSERT("No 'output' found", matrix);
+
+    for(std::uint8_t l = 0 ; l < 4 ; ++l)
+    {
+        for(std::uint8_t c = 0 ; c < 4 ; ++c)
+        {
+            (*matrix)(l, c) = m->GetElement(l, c);
+        }
+    }
+
+    //compute RMSE
+    double error_value = 0.;
+
+    for(vtkIdType i = 0 ; i < _source_pts->GetNumberOfPoints() ; ++i)
+    {
+        std::array<double, 3> p1 {};
+        _source_pts->GetPoint(i, p1.data());
+        std::array<double, 3> p2 {};
+        _target_pts->GetPoint(i, p2.data());
+
+        // to have homogeneous coordinates (x,y,z,w)
+        std::array p2_h {1., 1., 1., 1.};
+        std::ranges::copy(p2, std::begin(p2_h));
+
+        //p' = M*p
+        std::array<double, 4> new_p {};
+        m->MultiplyPoint(p2_h.data(), new_p.data());
+
+        error_value += std::sqrt(
+            ((p1[0] - new_p[0]) * (p1[0] - new_p[0]))
+            + ((p1[1] - new_p[1]) * (p1[1] - new_p[1]))
+            + ((p1[2] - new_p[2]) * (p1[2] - new_p[2]))
+        );
+    }
+
+    error_value /= static_cast<double>(_source_pts->GetNumberOfPoints());
+
+    this->async_emit(signals::ERROR_COMPUTED, error_value);
+
+    matrix->async_emit(this, data::signals::MODIFIED);
 }
 
 // ----------------------------------------------------------------------------
