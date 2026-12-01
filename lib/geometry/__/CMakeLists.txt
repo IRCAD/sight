@@ -4,6 +4,6 @@ target_link_libraries(geometry PUBLIC core)
 
 target_link_libraries(geometry PRIVATE "$<$<VERSION_GREATER_EQUAL:glm_VERSION,0.9.9.8>:glm::glm>")
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

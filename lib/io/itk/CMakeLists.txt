@@ -22,6 +22,6 @@ target_link_libraries(
 
 target_link_libraries(io_itk PUBLIC core data io)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

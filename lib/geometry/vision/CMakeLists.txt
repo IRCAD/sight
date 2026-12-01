@@ -14,6 +14,6 @@ endif()
 
 target_link_libraries(geometry_vision PRIVATE ceres)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

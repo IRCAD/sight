@@ -13,7 +13,7 @@ include:
       ref: "960b6b8ed90671c38149a92b5e603ce4b110dab6"
       file: "/.templates/deploy.yml"
     - project: "sight/sight-gitlab"
-      ref: "960b6b8ed90671c38149a92b5e603ce4b110dab6"
+      ref: "e9d00a4b0748ac95d7042aacc949bb28f1349821"
       file: "/.templates/build.yml"
 
 lint:ubuntu-26.04:

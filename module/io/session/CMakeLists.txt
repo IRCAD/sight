@@ -4,6 +4,6 @@ add_dependencies(module_io_session module_service)
 
 target_link_libraries(module_io_session PUBLIC io_session ui service)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
 endif()

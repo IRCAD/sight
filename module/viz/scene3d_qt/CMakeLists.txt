@@ -9,6 +9,6 @@ add_dependencies(${SIGHT_TARGET} module_viz_scene3d module_service module_ui_ico
 
 target_link_libraries(${SIGHT_TARGET} PUBLIC core data io_opencv ui ui_qt viz_scene3d)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
 endif()

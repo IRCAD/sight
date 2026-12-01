@@ -4,6 +4,6 @@ add_dependencies(module_ui module_service)
 
 target_link_libraries(module_ui PUBLIC app activity io ui io_joystick)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
 endif()

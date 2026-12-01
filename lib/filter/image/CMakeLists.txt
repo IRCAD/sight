@@ -27,6 +27,6 @@ target_link_libraries(filter_image PRIVATE "$<$<VERSION_GREATER_EQUAL:glm_VERSIO
 
 target_link_libraries(filter_image PUBLIC data geometry_data)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

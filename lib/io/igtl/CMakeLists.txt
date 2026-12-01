@@ -13,6 +13,6 @@ endif()
 
 target_link_libraries(io_igtl PUBLIC core data service io_zip)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

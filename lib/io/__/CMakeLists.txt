@@ -8,6 +8,6 @@ target_link_libraries(io PRIVATE ZLIB::ZLIB)
 
 target_link_libraries(io PUBLIC core data service ui)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

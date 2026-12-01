@@ -10,6 +10,6 @@ target_link_libraries(${SIGHT_TARGET} PRIVATE CURL::libcurl)
 
 target_link_libraries(${SIGHT_TARGET} PUBLIC core data ui)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

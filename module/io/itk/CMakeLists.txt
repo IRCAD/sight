@@ -2,6 +2,6 @@ sight_add_target(module_io_itk TYPE MODULE)
 
 target_link_libraries(module_io_itk PUBLIC core data ui io_itk service io)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

@@ -14,6 +14,6 @@ endif()
 
 target_link_libraries(${SIGHT_TARGET}_obj PUBLIC io io_zip io_dicom)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

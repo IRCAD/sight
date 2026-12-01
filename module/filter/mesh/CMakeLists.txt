@@ -8,6 +8,6 @@ target_link_libraries(module_filter_mesh PUBLIC data service io_vtk geometry_dat
 
 target_link_libraries(module_filter_mesh PRIVATE "$<$<VERSION_GREATER_EQUAL:glm_VERSION,0.9.9.8>:glm::glm>")
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

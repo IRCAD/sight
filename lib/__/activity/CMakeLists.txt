@@ -2,6 +2,6 @@ sight_add_target(activity TYPE LIBRARY)
 
 target_link_libraries(activity PUBLIC core data service)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

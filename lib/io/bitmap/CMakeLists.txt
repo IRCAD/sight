@@ -71,6 +71,6 @@ target_link_libraries(io_bitmap PRIVATE openjp2)
 # This is needed on Linux because the OpenJPEGConfig.cmake seems to be faulty...
 target_include_directories(io_bitmap PRIVATE ${OPENJPEG_INCLUDE_DIRS})
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

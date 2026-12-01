@@ -27,6 +27,6 @@ add_dependencies(${SIGHT_TARGET} module_ui_qt_IRCAD_RCC)
 
 target_link_libraries(${SIGHT_TARGET} PUBLIC activity app geometry_data io io_joystick ui_qt)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

@@ -151,6 +151,6 @@ if(LINUX)
     )
 endif()
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/uit)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

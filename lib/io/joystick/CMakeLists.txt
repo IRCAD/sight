@@ -10,6 +10,6 @@ target_link_libraries(${TARGET_OBJECT_LIB} PRIVATE SDL2::SDL2)
 
 target_link_libraries(${TARGET_OBJECT_LIB} PRIVATE core)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test)
 endif()

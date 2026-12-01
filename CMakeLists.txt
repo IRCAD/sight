@@ -67,11 +67,10 @@ mark_as_advanced(SIGHT_ENABLE_PCH)
 mark_as_advanced(SIGHT_VERBOSE_PCH)
 
 # Tests build / run options
-option(SIGHT_BUILD_TESTS "Configures projects associated tests (<project>Test projects)" ON)
+include(CTest)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     message(STATUS "Tests enabled")
-    include(CTest)
     find_package(doctest REQUIRED)
 endif()
 

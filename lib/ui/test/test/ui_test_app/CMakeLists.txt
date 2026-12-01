@@ -14,6 +14,6 @@ add_dependencies(
 
 module_param(module_app PARAM_LIST config PARAM_VALUES ui_test_app_cfg)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/uit)
 endif()

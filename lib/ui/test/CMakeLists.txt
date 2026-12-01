@@ -12,7 +12,7 @@ target_compile_definitions(ui_test PUBLIC "QT_NO_KEYWORDS")
 
 target_link_libraries(ui_test PUBLIC core service utest utest_data ui)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ui_test_app)
     add_subdirectory(test/ut)
     add_subdirectory(test/uit)

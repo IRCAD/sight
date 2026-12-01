@@ -19,6 +19,6 @@ target_link_libraries(
 
 add_dependencies(${SIGHT_TARGET} module_ui_qt)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)

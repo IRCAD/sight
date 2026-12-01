@@ -9,6 +9,6 @@ target_link_libraries(${SIGHT_TARGET} PRIVATE "$<$<VERSION_GREATER_EQUAL:glm_VER
 
 target_link_libraries(${SIGHT_TARGET} PUBLIC core data ui ui_qt viz service)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
 endif()

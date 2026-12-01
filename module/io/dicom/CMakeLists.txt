@@ -13,6 +13,6 @@ target_link_libraries(
            service
 )
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
 endif()

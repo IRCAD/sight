@@ -6,6 +6,6 @@ target_link_libraries(geometry_eigen PUBLIC Eigen3::Eigen)
 
 target_link_libraries(geometry_eigen PUBLIC core data)
 
-if(SIGHT_BUILD_TESTS)
+if(BUILD_TESTING)
     add_subdirectory(test/ut)
-endif(SIGHT_BUILD_TESTS)
+endif(BUILD_TESTING)
