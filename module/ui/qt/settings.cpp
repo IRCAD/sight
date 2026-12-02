@@ -73,8 +73,25 @@ namespace sight::module::ui::qt
 
 //-----------------------------------------------------------------------------
 
+/// The uid of an object as the XML names it: a configuration launched with an instance number prefixes its objects
+/// with `<configuration>-<number>-` (`activity-0-mode`, `app::home-4-mode`).
+static std::string xml_uid(std::string_view _uid)
+{
+    for(std::size_t dash = _uid.find('-') ; dash != std::string_view::npos ; dash = _uid.find('-', dash + 1))
+    {
+        const std::size_t digits_end = _uid.find_first_not_of("0123456789", dash + 1);
+        if(digits_end > dash + 1 && digits_end != std::string_view::npos && _uid[digits_end] == '-'
+           && digits_end + 1 < _uid.size())
+        {
+            return std::string(_uid.substr(digits_end + 1));
+        }
+    }
+
+    return std::string(_uid);
+}
+
 /// The key of an item, as GUI test locators name it: its `key`, else the map entry it edits (`data="${map}.entry"`,
-/// resolved as `map.entry`), else the object's uid.
+/// resolved as `map.entry`), else the XML uid of the object.
 static std::string item_key(const service::config_t& _item, const sight::data::object& _object)
 {
     if(const auto key = _item.get_optional<std::string>("<xmlattr>.key"); key.has_value())
@@ -88,7 +105,7 @@ static std::string item_key(const service::config_t& _item, const sight::data::o
         return data.substr(entry + 1);
     }
 
-    return _object.get_id();
+    return xml_uid(_object.get_id());
 }
 
 // Use border around buttons, when selection is made using joysticks.

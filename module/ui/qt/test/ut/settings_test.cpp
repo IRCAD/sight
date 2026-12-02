@@ -42,6 +42,7 @@
 #include <QLabel>
 #include <QSlider>
 #include <QTest>
+#include <QToolButton>
 
 #include <atomic>
 #include <limits>
@@ -808,6 +809,49 @@ TEST_SUITE("sight::module::ui::qt::settings")
                 combo->setCurrentIndex(1);
                 CHECK(value->value() == "alpha");
             }).get();
+        });
+    }
+
+    TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "item_without_key_is_named_by_the_xml_uid_of_its_object")
+    {
+        test_service(
+            "sight::module::ui::qt::settings",
+            [](const sight::service::base::sptr& _service)
+        {
+            // A configuration launched with an instance number prefixes the uid of its objects
+            auto mode    = std::make_shared<sight::data::string>("a");
+            auto session = std::make_shared<sight::data::string>("b");
+            mode->set_id("activity-0-mode");
+            session->set_id("app::home-12-session");
+            auto worker = sight::core::thread::get_default_worker();
+            sight::service::config_t config;
+            for(const auto& key : {"mode", "session"})
+            {
+                sight::service::config_t bar;
+                bar.put("<xmlattr>.name", key);
+                bar.put("<xmlattr>.data", key);
+                bar.put("<xmlattr>.widget", "buttonBar");
+                sight::service::config_t button;
+                button.put("<xmlattr>.value", key == std::string("mode") ? "a" : "b");
+                button.put("<xmlattr>.icon", "sight::module::ui::icons/hand.svg");
+                bar.add_child("item", button);
+                config.add_child("item", bar);
+            }
+
+            _service->set_inout(mode, "item.data", true, false, 0);
+            _service->set_inout(session, "item.data", true, false, 1);
+            worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
+            CHECK(
+                query_widget<QToolButton>(
+                    sight::module::ui::qt::ut::name(_service, "mode/a"),
+                    [](auto* _w){return _w->isChecked();}) == true
+            );
+            CHECK(
+                query_widget<QToolButton>(
+                    sight::module::ui::qt::ut::name(_service, "session/b"),
+                    [](auto* _w){return _w->isChecked();}) == true
+            );
+            worker->post_task<void>([&]{_service->stop().get();}).get();
         });
     }
 }
