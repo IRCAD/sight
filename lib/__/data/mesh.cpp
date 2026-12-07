@@ -198,6 +198,7 @@ std::size_t mesh::reserve(mesh::size_t _nb_pts, mesh::size_t _nb_cells, cell_typ
 }
 
 //------------------------------------------------------------------------------
+
 std::size_t mesh::resize(mesh::size_t _nb_pts, mesh::size_t _nb_cells, cell_type_t _cell_type, attribute _array_mask)
 {
     m_cell_type = _cell_type;
@@ -762,7 +763,7 @@ void mesh::dump_lock_impl(std::vector<core::memory::buffer_object::lock_t>& _loc
 
 //------------------------------------------------------------------------------
 
-bool mesh::operator==(const mesh& _other) const noexcept
+bool mesh::operator==(const mesh& _other) const
 {
     if(m_num_points != _other.m_num_points
        || m_num_cells != _other.m_num_cells
@@ -780,7 +781,7 @@ bool mesh::operator==(const mesh& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool mesh::operator!=(const mesh& _other) const noexcept
+bool mesh::operator!=(const mesh& _other) const
 {
     return !(*this == _other);
 }

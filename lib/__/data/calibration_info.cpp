@@ -250,7 +250,7 @@ data::image::csptr calibration_info::get_image(std::size_t _idx) const
 
 //------------------------------------------------------------------------------
 
-bool calibration_info::operator==(const calibration_info& _other) const noexcept
+bool calibration_info::operator==(const calibration_info& _other) const
 {
     if(!core::is_equal(m_image_container, _other.m_image_container)
        || !core::is_equal(m_point_list_container_t, _other.m_point_list_container_t))
@@ -264,7 +264,7 @@ bool calibration_info::operator==(const calibration_info& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool calibration_info::operator!=(const calibration_info& _other) const noexcept
+bool calibration_info::operator!=(const calibration_info& _other) const
 {
     return !(*this == _other);
 }

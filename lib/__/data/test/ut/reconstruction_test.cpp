@@ -20,19 +20,129 @@
  *
  ***********************************************************************/
 
+#include <core/memory/buffer_object.hpp>
+#include <core/type.hpp>
+
+#include <data/calibration_info.hpp>
+#include <data/container.hpp>
 #include <data/image.hpp>
+#include <data/image_series.hpp>
+#include <data/material.hpp>
+#include <data/model_series.hpp>
+#include <data/point_list.hpp>
 #include <data/reconstruction.hpp>
+#include <data/resection.hpp>
+#include <data/resection_db.hpp>
 
 #include <doctest/doctest.h>
 
-#include <exception>
-#include <iostream>
-#include <map>
-#include <ostream>
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
 #include <vector>
 
 TEST_SUITE("sight::data::reconstruction")
 {
+    namespace
+    {
+
+    struct failing_representation final : sight::core::memory::buffer_representation
+    {
+        //------------------------------------------------------------------------------
+
+        void download(void* /*_destination*/, std::size_t /*_bytes*/) const override
+        {
+            throw std::runtime_error("injected materialization failure");
+        }
+    };
+
+    //------------------------------------------------------------------------------
+
+    } // namespace
+
+    //------------------------------------------------------------------------------
+
+    static void check_comparison_failure(const auto& _left, const auto& _right)
+    {
+        CHECK_THROWS_AS(static_cast<void>(_left == _right), std::runtime_error);
+        CHECK_THROWS_AS(static_cast<void>(_left != _right), std::runtime_error);
+    }
+
+    TEST_CASE("image_comparison_failures_propagate_through_aggregates")
+    {
+        auto left_image  = std::make_shared<sight::data::image_series>();
+        auto right_image = std::make_shared<sight::data::image_series>();
+        for(const auto& image : {left_image, right_image})
+        {
+            image->resize({1, 1, 1}, sight::core::type::UINT8, sight::data::image::pixel_format_t::gray_scale);
+        }
+
+        {
+            auto access = left_image->write_access();
+            access.publish(std::make_shared<failing_representation>());
+        }
+
+        check_comparison_failure(*left_image, *right_image);
+
+        sight::data::material left_material;
+        sight::data::material right_material;
+        left_material.set_diffuse_texture(left_image);
+        right_material.set_diffuse_texture(right_image);
+        check_comparison_failure(left_material, right_material);
+
+        sight::data::calibration_info left_calibration;
+        sight::data::calibration_info right_calibration;
+        left_calibration.add_record(left_image, std::make_shared<sight::data::point_list>());
+        right_calibration.add_record(right_image, std::make_shared<sight::data::point_list>());
+        check_comparison_failure(left_calibration, right_calibration);
+
+        using images_t = sight::data::container<std::vector<sight::data::image::sptr> >;
+        images_t left_container;
+        images_t right_container;
+        left_container.push_back(left_image);
+        right_container.push_back(right_image);
+        check_comparison_failure(left_container, right_container);
+    }
+
+    TEST_CASE("reconstruction_comparison_failures_propagate_through_aggregates")
+    {
+        auto left_image  = std::make_shared<sight::data::image>();
+        auto right_image = std::make_shared<sight::data::image>();
+        for(const auto& image : {left_image, right_image})
+        {
+            image->resize({1, 1, 1}, sight::core::type::UINT8, sight::data::image::pixel_format_t::gray_scale);
+        }
+
+        {
+            auto access = left_image->write_access();
+            access.publish(std::make_shared<failing_representation>());
+        }
+
+        auto left_reconstruction  = std::make_shared<sight::data::reconstruction>();
+        auto right_reconstruction = std::make_shared<sight::data::reconstruction>();
+        left_reconstruction->set_image(left_image);
+        right_reconstruction->set_image(right_image);
+        check_comparison_failure(*left_reconstruction, *right_reconstruction);
+
+        sight::data::model_series left_model;
+        sight::data::model_series right_model;
+        left_model.set_reconstruction_db({left_reconstruction});
+        right_model.set_reconstruction_db({right_reconstruction});
+        check_comparison_failure(left_model, right_model);
+
+        auto left_resection  = std::make_shared<sight::data::resection>();
+        auto right_resection = std::make_shared<sight::data::resection>();
+        left_resection->set_inputs({left_reconstruction});
+        right_resection->set_inputs({right_reconstruction});
+        check_comparison_failure(*left_resection, *right_resection);
+
+        sight::data::resection_db left_database;
+        sight::data::resection_db right_database;
+        left_database.set_resections({left_resection});
+        right_database.set_resections({right_resection});
+        check_comparison_failure(left_database, right_database);
+    }
+
 //------------------------------------------------------------------------------
 
     TEST_CASE("accessors") // testing setters et getters

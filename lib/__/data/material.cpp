@@ -145,7 +145,7 @@ void material::set_diffuse_texture(const image::sptr& _diffuse_texture)
 
 //------------------------------------------------------------------------------
 
-bool material::operator==(const material& _other) const noexcept
+bool material::operator==(const material& _other) const
 {
     // If the attributes are different, then it is not equal
     if(m_shading_mode != _other.m_shading_mode
@@ -166,7 +166,7 @@ bool material::operator==(const material& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool material::operator!=(const material& _other) const noexcept
+bool material::operator!=(const material& _other) const
 {
     return !(*this == _other);
 }

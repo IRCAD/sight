@@ -201,8 +201,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const material& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const material& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const material& _other) const;
+    SIGHT_DATA_API bool operator!=(const material& _other) const;
     /// @}
 
     /// Defines shallow copy

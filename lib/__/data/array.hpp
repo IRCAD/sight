@@ -311,11 +311,24 @@ public:
     core::memory::buffer_object::csptr get_buffer_object() const;
     ///@}
 
+    /// Acquires shared storage access without downloading; call the guard's data() to obtain current host bytes.
+    [[nodiscard]] core::memory::buffer_object::buffer_access_guard read_access() const
+    {
+        return get_buffer_object()->read_access();
+    }
+
+    /// Acquires exclusive storage access without downloading or invalidating contents.
+    /// The guard's writable_data() marks host contents modified; publish() installs completed device contents.
+    [[nodiscard]] core::memory::buffer_object::buffer_access_guard write_access()
+    {
+        return get_buffer_object()->write_access();
+    }
+
     /// Set buffer object
     void set_buffer_object(const core::memory::buffer_object::sptr& _buffer_obj);
 
     /// Exchanges the content of the array with the content of _source.
-    SIGHT_DATA_API void swap(array::sptr _source) noexcept;
+    SIGHT_DATA_API void swap(array::sptr _source);
 
     template<typename T>
     using iterator = array_iterator<T>;
@@ -486,8 +499,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const array& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const array& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const array& _other) const;
+    SIGHT_DATA_API bool operator!=(const array& _other) const;
     /// @}
 
     /// Defines shallow copy

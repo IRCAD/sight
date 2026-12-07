@@ -22,6 +22,7 @@
 #pragma once
 
 #include <compute/__/backend/runtime.hpp>
+#include <compute/__/resource_manager.hpp>
 
 #include <functional>
 #include <optional>
@@ -102,6 +103,8 @@ public:
 
     //------------------------------------------------------------------------------
 
+    /// Rejects new calls, waits for runtime users, and drains device contents before finalization.
+    /// Failed preservation is fatal: finalizing or unloading a backend still needed by live data is unsafe.
     void stop() noexcept
     {
         if(!m_running)
@@ -109,7 +112,6 @@ public:
             return;
         }
 
-        m_running = false;
         sight::compute::close_kokkos_runtime(m_provider);
         if(m_device_backend.has_value())
         {
@@ -118,7 +120,16 @@ public:
 
         sight::compute::unregister_backend_runtime(sight::compute::backend_t::threads);
         sight::compute::wait_for_kokkos_runtime_users(m_provider);
+        try
+        {
+            sight::compute::resource_manager::get().drain();
+        }
+        catch(const std::exception& error)
+        {
+            SIGHT_FATAL("Cannot safely stop compute runtime: " << error.what());
+        }
         m_finalize();
+        m_running = false;
     }
 
 private:

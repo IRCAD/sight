@@ -98,16 +98,20 @@ struct flip_functor
         const std::array<bool, 3>& _flip_axes
     ) const
     {
-        const auto& image = _in;
-        const auto count  = image.num_elements();
-        const auto& size  = image.size();
+        const auto& image  = _in;
+        const auto count   = image.num_elements();
+        const auto& size   = image.size();
+        auto input_access  = image.read_access();
+        auto output_access = _out.write_access();
         host_device_buffer<ExecSpace, PixelT, buffer_access::input> d_in(
-            image.begin<PixelT>().operator->(),
+            image.get_buffer_object(),
+            input_access,
             count,
             "sight_compute_flip_in"
         );
         host_device_buffer<ExecSpace, PixelT, buffer_access::output> d_out(
-            _out.begin<PixelT>().operator->(),
+            _out.get_buffer_object(),
+            output_access,
             count,
             "sight_compute_flip_out"
         );
@@ -159,7 +163,12 @@ public:
         const std::array<bool, 3>& _flip_axes
     ) override
     {
-        const auto runtime_use = acquire_runtime_use();
+        _out.resize(_in.size(), _in.type(), _in.pixel_format());
+        if(_in.num_elements() == 0)
+        {
+            return;
+        }
+
         using dispatched_types = std::conditional_t<
             SupportsFloat64,
             sight::core::tools::supported_dispatcher_types,

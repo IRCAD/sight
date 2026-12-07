@@ -139,8 +139,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const calibration_info& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const calibration_info& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const calibration_info& _other) const;
+    SIGHT_DATA_API bool operator!=(const calibration_info& _other) const;
 
     /// @}
 

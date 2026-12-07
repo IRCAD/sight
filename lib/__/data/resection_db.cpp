@@ -99,7 +99,7 @@ void resection_db::add_resection(const data::resection::sptr& _resection)
 
 //------------------------------------------------------------------------------
 
-bool resection_db::operator==(const resection_db& _other) const noexcept
+bool resection_db::operator==(const resection_db& _other) const
 {
     if(!core::is_equal(m_safe_resection, _other.m_safe_resection)
        || !core::is_equal(m_resections, _other.m_resections))
@@ -113,7 +113,7 @@ bool resection_db::operator==(const resection_db& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool resection_db::operator!=(const resection_db& _other) const noexcept
+bool resection_db::operator!=(const resection_db& _other) const
 {
     return !(*this == _other);
 }

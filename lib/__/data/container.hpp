@@ -652,8 +652,9 @@ public:
 
     /// Equality comparison operators
     /// @{
-    constexpr bool operator==(const container& _other) const noexcept;
-    constexpr bool operator!=(const container& _other) const noexcept;
+    /// Compares contents; exceptions from element comparisons propagate.
+    constexpr bool operator==(const container& _other) const;
+    constexpr bool operator!=(const container& _other) const;
     /// @}
 
     /// Signals

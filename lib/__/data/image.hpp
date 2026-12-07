@@ -512,6 +512,20 @@ public:
         index_t _z
     ) const;
 
+    /// Acquires shared storage access without downloading; shallow aliases share this access coordination.
+    /// Call the guard's data() to obtain current host bytes and keep the guard alive while using them.
+    [[nodiscard]] core::memory::buffer_object::buffer_access_guard read_access() const
+    {
+        return get_buffer_object()->read_access();
+    }
+
+    /// Acquires exclusive storage access without downloading or invalidating contents.
+    /// The guard's writable_data() marks host contents modified; publish() installs completed device contents.
+    [[nodiscard]] core::memory::buffer_object::buffer_access_guard write_access()
+    {
+        return get_buffer_object()->write_access();
+    }
+
     /// Return the buffer object
     SIGHT_DATA_API core::memory::buffer_object::sptr get_buffer_object();
 
@@ -520,8 +534,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const image& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const image& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const image& _other) const;
+    SIGHT_DATA_API bool operator!=(const image& _other) const;
     /// @}
 
     /// Defines shallow copy

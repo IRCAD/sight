@@ -180,8 +180,8 @@ TEST_SUITE("sight::compute::extension::kernel")
 {
     TEST_CASE_FIXTURE(kernel_fixture, "dispatches_an_external_operation_from_xml")
     {
-        const auto first  = extension::get_kernel<xml_provider>();
-        const auto second = extension::get_kernel<xml_provider>(backend_t::cpu);
+        const auto first  = extension::kernel::get_kernel<xml_provider>();
+        const auto second = extension::kernel::get_kernel<xml_provider>(backend_t::cpu);
         CHECK_NE(first, second);
         CHECK_EQ(first->compute(41), 42);
         CHECK_EQ(default_backend_for_operation<xml_provider>(), backend_t::cpu);
@@ -189,14 +189,24 @@ TEST_SUITE("sight::compute::extension::kernel")
 
     TEST_CASE_FIXTURE(kernel_fixture, "dispatches_a_backend_implementation_from_xml")
     {
-        CHECK_EQ(extension::get_kernel<test_provider>()->compute(41), 42);
+        extension::dispatch<test_provider>(
+            backend_t::cpu,
+            [](test_provider& _provider)
+                {
+                    CHECK_EQ(_provider.compute(41), 42);
+                });
     }
 
     TEST_CASE_FIXTURE(kernel_fixture, "starts_the_implementation_module_lazily")
     {
         core::runtime::unload_module("sight::compute::ut::kernels");
         REQUIRE_FALSE(module()->is_started());
-        CHECK_EQ(extension::get_kernel<xml_provider>()->compute(41), 42);
+        extension::dispatch<xml_provider>(
+            backend_t::cpu,
+            [](xml_provider& _provider)
+                {
+                    CHECK_EQ(_provider.compute(41), 42);
+                });
         CHECK(module()->is_started());
     }
 
@@ -204,7 +214,12 @@ TEST_SUITE("sight::compute::extension::kernel")
     {
         enable_duplicate();
         CHECK_THROWS_AS(extension::kernel::parse_plugin_infos(), std::logic_error);
-        CHECK_EQ(extension::get_kernel<xml_provider>()->compute(41), 42);
+        extension::dispatch<xml_provider>(
+            backend_t::cpu,
+            [](xml_provider& _provider)
+                {
+                    CHECK_EQ(_provider.compute(41), 42);
+                });
     }
 
     TEST_CASE_FIXTURE(kernel_fixture, "reports_missing_factories_and_incompatible_interfaces")
@@ -217,7 +232,7 @@ TEST_SUITE("sight::compute::extension::kernel")
             static_cast<void>(extension::kernel::make("sight::compute::ut::null_provider", backend_t::cpu)),
             std::logic_error
         );
-        CHECK_THROWS_AS(extension::get_kernel<incompatible_xml_provider>(), std::logic_error);
+        CHECK_THROWS_AS(extension::kernel::get_kernel<incompatible_xml_provider>(), std::logic_error);
         CHECK_THROWS_AS(
             static_cast<void>(extension::kernel::make("unknown.operation", backend_t::cpu)),
             std::logic_error
@@ -242,7 +257,7 @@ TEST_SUITE("sight::compute::extension::kernel")
     TEST_CASE_FIXTURE(kernel_fixture, "requires_an_active_backend")
     {
         unregister_backend_runtime(backend_t::cpu);
-        CHECK_THROWS_AS(extension::get_kernel<xml_provider>(backend_t::cpu), std::logic_error);
+        CHECK_THROWS_AS(extension::kernel::get_kernel<xml_provider>(backend_t::cpu), std::logic_error);
         CHECK_THROWS_AS(default_backend_for_operation<xml_provider>(), std::logic_error);
     }
 }

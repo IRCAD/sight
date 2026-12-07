@@ -86,8 +86,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const model_series& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const model_series& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const model_series& _other) const;
+    SIGHT_DATA_API bool operator!=(const model_series& _other) const;
     /// @}
 
     /// Defines shallow copy

@@ -33,6 +33,14 @@
 namespace sight::compute
 {
 
+namespace extension
+{
+
+template<class Provider, class Function>
+void dispatch(backend_t _backend, Function&& _function);
+
+} // namespace extension
+
 /// Backend-neutral base class for independently registered compute kernels.
 class SIGHT_COMPUTE_CLASS_API operation_provider
 {
@@ -45,13 +53,13 @@ public:
     /// Called by the kernel factory before publication to bind the runtime declared by its extension.
     SIGHT_COMPUTE_API void bind_kokkos_runtime(std::optional<kokkos_provider_t> _runtime) noexcept;
 
-protected:
-
-    /// Kokkos implementations must hold this guard for the entire call, including temporary buffer destruction.
-    /// Throws if no runtime was declared or the runtime is not accepting operations.
-    [[nodiscard]] SIGHT_COMPUTE_API kokkos_runtime_use acquire_runtime_use() const;
-
 private:
+
+    /// Acquires dispatch protection for bound runtimes; CPU providers return an empty guard.
+    [[nodiscard]] SIGHT_COMPUTE_API kokkos_runtime_use acquire_operation_use() const;
+
+    template<class Provider, class Function>
+    friend void extension::dispatch(backend_t _backend, Function&& _function);
 
     std::optional<kokkos_provider_t> m_kokkos_runtime;
 };

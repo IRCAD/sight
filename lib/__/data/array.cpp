@@ -88,17 +88,20 @@ array::array() :
 
 array::~array()
 {
-    this->clear();
+    if(m_is_buffer_owner)
+    {
+        m_buffer_object->set_auto_delete(true);
+    }
 }
 
 //------------------------------------------------------------------------------
 
-void array::swap(array::sptr _source) noexcept
+void array::swap(array::sptr _source)
 {
+    m_buffer_object->swap(_source->m_buffer_object);
     object::swap(_source);
     m_strides.swap(_source->m_strides);
     m_size.swap(_source->m_size);
-    m_buffer_object->swap(_source->m_buffer_object);
 
     std::swap(m_type, _source->m_type);
     std::swap(m_is_buffer_owner, _source->m_is_buffer_owner);
@@ -128,7 +131,12 @@ void array::deep_copy(const object::csptr& _source, const std::unique_ptr<deep_c
     if(!other->m_buffer_object->is_empty())
     {
         resize(other->m_size, other->m_type, true);
-        std::memcpy(m_buffer_object->buffer(), other->m_buffer_object->buffer(), other->size_in_bytes());
+        if(m_buffer_object != other->m_buffer_object)
+        {
+            const auto source = other->read_access();
+            auto destination  = write_access();
+            std::memcpy(destination.writable_data(), source.data(), other->size_in_bytes());
+        }
     }
     else
     {
@@ -312,7 +320,7 @@ void* array::buffer()
         ),
         !m_buffer_object->is_locked()
     );
-    return m_buffer_object->buffer();
+    return m_buffer_object->host_data(true);
 }
 
 //-----------------------------------------------------------------------------
@@ -323,7 +331,7 @@ const void* array::buffer() const
         data::exception("The buffer cannot be accessed if the array is not locked"),
         !m_buffer_object->is_locked()
     );
-    return m_buffer_object->buffer();
+    return m_buffer_object->host_data(false);
 }
 
 //------------------------------------------------------------------------------
@@ -420,7 +428,7 @@ array::const_iterator<char> array::end() const
 
 //------------------------------------------------------------------------------
 
-bool array::operator==(const array& _other) const noexcept
+bool array::operator==(const array& _other) const
 {
     if(m_strides != _other.m_strides
        || m_type != _other.m_type
@@ -436,7 +444,7 @@ bool array::operator==(const array& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool array::operator!=(const array& _other) const noexcept
+bool array::operator!=(const array& _other) const
 {
     return !(*this == _other);
 }

@@ -83,7 +83,7 @@ inline container<C>::container(C&& _container) :
 //------------------------------------------------------------------------------
 
 template<class C>
-constexpr bool container<C>::operator==(const container& _other) const noexcept
+constexpr bool container<C>::operator==(const container& _other) const
 {
     if(!core::is_equal(*this, _other))
     {
@@ -97,7 +97,7 @@ constexpr bool container<C>::operator==(const container& _other) const noexcept
 //------------------------------------------------------------------------------
 
 template<class C>
-constexpr bool container<C>::operator!=(const container& _other) const noexcept
+constexpr bool container<C>::operator!=(const container& _other) const
 {
     return !(*this == _other);
 }

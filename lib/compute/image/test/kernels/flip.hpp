@@ -89,7 +89,7 @@ inline void test_flip(sight::compute::backend_t _backend)
 
     auto doubles = make_compute_test_image(std::vector<double> {1.5, 2.5}, {2, 1, 1});
     const sight::data::mt::locked_ptr<sight::data::image> double_lock(doubles);
-    const auto provider = sight::compute::extension::get_kernel<flip_provider>(_backend);
+    const auto provider = sight::compute::extension::kernel::get_kernel<flip_provider>(_backend);
     CHECK(provider->supports_type(sight::core::type::INT64));
     CHECK(provider->supports_type(sight::core::type::FLOAT32));
     CHECK_FALSE(provider->supports_type(sight::core::type::NONE));

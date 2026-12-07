@@ -269,7 +269,7 @@ void* image::buffer()
 
 const void* image::buffer() const
 {
-    return m_data_array->buffer();
+    return std::as_const(*m_data_array).buffer();
 }
 
 //------------------------------------------------------------------------------
@@ -421,7 +421,7 @@ core::memory::buffer_object::csptr image::get_buffer_object() const
 
 //------------------------------------------------------------------------------
 
-bool image::operator==(const image& _other) const noexcept
+bool image::operator==(const image& _other) const
 {
     if(!core::is_equal(m_size, _other.m_size)
        || !core::is_equal(m_spacing, _other.m_spacing)
@@ -443,7 +443,7 @@ bool image::operator==(const image& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool image::operator!=(const image& _other) const noexcept
+bool image::operator!=(const image& _other) const
 {
     return !(*this == _other);
 }

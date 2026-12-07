@@ -101,7 +101,7 @@ void resection::deep_copy(const object::csptr& _source, const std::unique_ptr<de
 
 //------------------------------------------------------------------------------
 
-bool resection::operator==(const resection& _other) const noexcept
+bool resection::operator==(const resection& _other) const
 {
     if(m_name != _other.m_name
        || m_is_safe_part != _other.m_is_safe_part
@@ -120,7 +120,7 @@ bool resection::operator==(const resection& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool resection::operator!=(const resection& _other) const noexcept
+bool resection::operator!=(const resection& _other) const
 {
     return !(*this == _other);
 }

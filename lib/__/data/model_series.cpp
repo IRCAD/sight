@@ -82,7 +82,7 @@ void model_series::deep_copy(const object::csptr& _source, const std::unique_ptr
 
 //------------------------------------------------------------------------------
 
-bool model_series::operator==(const model_series& _other) const noexcept
+bool model_series::operator==(const model_series& _other) const
 {
     if(!core::is_equal(m_reconstruction_db, _other.m_reconstruction_db))
     {
@@ -95,7 +95,7 @@ bool model_series::operator==(const model_series& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool model_series::operator!=(const model_series& _other) const noexcept
+bool model_series::operator!=(const model_series& _other) const
 {
     return !(*this == _other);
 }

@@ -40,14 +40,9 @@ void operation_provider::bind_kokkos_runtime(std::optional<kokkos_provider_t> _r
 
 //------------------------------------------------------------------------------
 
-kokkos_runtime_use operation_provider::acquire_runtime_use() const
+kokkos_runtime_use operation_provider::acquire_operation_use() const
 {
-    if(!m_kokkos_runtime.has_value())
-    {
-        throw std::logic_error("Kokkos operation requires a runtime-qualified kernel declaration");
-    }
-
-    return acquire_kokkos_runtime_use(*m_kokkos_runtime);
+    return m_kokkos_runtime ? acquire_kokkos_runtime_use(*m_kokkos_runtime) : kokkos_runtime_use {};
 }
 
 //------------------------------------------------------------------------------

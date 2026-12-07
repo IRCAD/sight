@@ -103,7 +103,7 @@ void reconstruction::deep_copy(const object::csptr& _source, const std::unique_p
 
 //------------------------------------------------------------------------------
 
-bool reconstruction::operator==(const reconstruction& _other) const noexcept
+bool reconstruction::operator==(const reconstruction& _other) const
 {
     if(m_b_is_visible != _other.m_b_is_visible
        || m_s_organ_name != _other.m_s_organ_name
@@ -123,7 +123,7 @@ bool reconstruction::operator==(const reconstruction& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool reconstruction::operator!=(const reconstruction& _other) const noexcept
+bool reconstruction::operator!=(const reconstruction& _other) const
 {
     return !(*this == _other);
 }

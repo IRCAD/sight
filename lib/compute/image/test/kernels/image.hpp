@@ -50,5 +50,6 @@ inline std::shared_ptr<sight::data::image> make_compute_test_image(
 template<typename PixelT>
 inline std::vector<PixelT> compute_test_pixels(const sight::data::image& _image)
 {
+    const auto lock = _image.dump_lock();
     return {_image.begin<PixelT>(), _image.end<PixelT>()};
 }

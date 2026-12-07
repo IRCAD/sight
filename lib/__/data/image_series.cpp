@@ -83,7 +83,7 @@ void image_series::deep_copy(const object::csptr& _source, const std::unique_ptr
 
 //------------------------------------------------------------------------------
 
-bool image_series::operator==(const image_series& _other) const noexcept
+bool image_series::operator==(const image_series& _other) const
 {
     // Super class last
     return series::operator==(_other) && base_class_t::operator==(_other);
@@ -91,7 +91,7 @@ bool image_series::operator==(const image_series& _other) const noexcept
 
 //------------------------------------------------------------------------------
 
-bool image_series::operator!=(const image_series& _other) const noexcept
+bool image_series::operator!=(const image_series& _other) const
 {
     return !(*this == _other);
 }

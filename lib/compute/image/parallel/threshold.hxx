@@ -44,8 +44,7 @@ namespace sight::compute::detail::parallel
  * backend's own Kokkos execution space (Kokkos::Cuda, Kokkos::SYCL, or Kokkos::HIP).
  *
  * @a _in and @a _out must already be in memory @a ExecSpace can access directly — device memory for
- * Kokkos::Cuda and Kokkos::HIP. Getting the data there and back is the caller's job (see the CUDA
- * and HIP image_ops implementations for the current, temporary, upload/download-per-call approach).
+ * Kokkos::Cuda and Kokkos::HIP. The buffer adapter manages transfers and cached representations.
  */
 template<class ExecSpace, class PixelT>
 void run_threshold_range(
@@ -98,15 +97,19 @@ struct threshold_range_functor
         bool _binary
     ) const
     {
-        const auto& image = _in;
-        const auto count  = image.num_elements();
+        const auto& image  = _in;
+        const auto count   = image.num_elements();
+        auto input_access  = image.read_access();
+        auto output_access = _out.write_access();
         host_device_buffer<ExecSpace, PixelT, buffer_access::input> d_in(
-            image.begin<PixelT>().operator->(),
+            image.get_buffer_object(),
+            input_access,
             count,
             "sight_compute_threshold_range_in"
         );
         host_device_buffer<ExecSpace, PixelT, buffer_access::output> d_out(
-            _out.begin<PixelT>().operator->(),
+            _out.get_buffer_object(),
+            output_access,
             count,
             "sight_compute_threshold_range_out"
         );
@@ -148,7 +151,12 @@ public:
         bool _binary
     ) override
     {
-        const auto runtime_use = acquire_runtime_use();
+        _out.resize(_in.size(), _in.type(), _in.pixel_format());
+        if(_in.num_elements() == 0)
+        {
+            return;
+        }
+
         sight::core::tools::dispatcher<
             sight::core::tools::integer_types,
             threshold_range_functor<ExecSpace>

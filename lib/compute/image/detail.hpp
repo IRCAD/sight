@@ -21,9 +21,11 @@
 
 #pragma once
 
+#include <compute/__/resource_manager.hpp>
 #include <compute/image/operations.hpp>
 
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -33,6 +35,7 @@ namespace sight::compute::image::detail
 
 //------------------------------------------------------------------------------
 
+/// Returns the checked element count; throws for noncanonical dimensions or descriptor/storage mismatch.
 inline std::size_t validate_image(const data::image& _image)
 {
     const auto& size = _image.size();
@@ -78,38 +81,66 @@ inline std::size_t validate_image(const data::image& _image)
 
 //------------------------------------------------------------------------------
 
-template<class Function>
-void execute(const data::image& _input, data::image& _output, std::size_t _count, Function&& _function)
+/**
+ * @brief Produces a private result, then publishes its device representation or copies its host contents.
+ *
+ * @param _input Source image, used only to reject layout changes on shared input/output storage.
+ * @param _output Destination, resized to the completed result's dimensions, type and pixel format if needed.
+ * @param _provider Provider responsible for allocating and computing the staged result, including its layout
+ * and empty-input behavior. All buffer-access guards must be released before the method returns.
+ * @param _operation Member function accepting the source, staged result and operation arguments.
+ * @param _args Arguments forwarded to the provider method.
+ *
+ * Object locks, other metadata and signals remain the caller's responsibility.
+ * The caller holds runtime-use protection through execution and publication.
+ * The destination is not modified until the provider returns and its result passes validation.
+ */
+template<class Provider, class Operation, class ... Args>
+void execute(
+    const data::image& _input,
+    data::image& _output,
+    Provider& _provider,
+    Operation _operation,
+    Args&& ... _args
+)
 {
-    const auto& input = _input;
-    auto staged       = std::make_shared<data::image>();
-    staged->resize(input.size(), input.type(), input.pixel_format());
+    auto staged = std::make_shared<data::image>();
+    std::invoke(_operation, _provider, _input, *staged, std::forward<Args>(_args) ...);
+    const auto count  = validate_image(*staged);
+    const auto bytes  = staged->allocated_size_in_bytes();
     const auto unused = staged->dump_lock();
-    if(_count != 0)
-    {
-        std::forward<Function>(_function)(input, *staged);
-    }
 
-    if(_output.size() != input.size() || _output.type() != input.type()
-       || _output.pixel_format() != input.pixel_format())
+    if(_output.size() != staged->size() || _output.type() != staged->type()
+       || _output.pixel_format() != staged->pixel_format())
     {
         SIGHT_THROW_IF(
             "Cannot change the descriptor of an output sharing the input storage.",
-            _output.get_buffer_object() == input.get_buffer_object()
+            _output.get_buffer_object() == _input.get_buffer_object()
         );
-        _output.resize(input.size(), input.type(), input.pixel_format());
+        _output.resize(staged->size(), staged->type(), staged->pixel_format());
     }
     else
     {
         SIGHT_THROW_IF(
             "Output descriptor does not match its storage.",
-            _output.allocated_size_in_bytes() != _count * input.type().size()
+            _output.allocated_size_in_bytes() != bytes
         );
     }
 
-    if(_count != 0)
+    if(count != 0)
     {
-        std::memcpy(_output.buffer(), staged->buffer(), _count * input.type().size());
+        const auto staged_access = staged->read_access();
+        auto output_access       = _output.write_access();
+        if(auto representation = staged_access.representation())
+        {
+            output_access.publish(representation);
+            // Move the registry association from the temporary image to the published output.
+            compute::resource_manager::get().track(_output.get_buffer_object(), representation, {});
+        }
+        else
+        {
+            std::memcpy(output_access.writable_data(), staged_access.data(), bytes);
+        }
     }
 }
 

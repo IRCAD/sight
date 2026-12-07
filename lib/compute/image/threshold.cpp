@@ -58,40 +58,48 @@ static void execute_threshold(
 {
     SIGHT_THROW_IF("Lower threshold must not exceed upper threshold.", _lower_threshold > _upper_threshold);
 
-    const auto impl  = extension::get_kernel<threshold_provider>(_backend);
-    const auto count = detail::validate_image(_in);
-    const auto type  = _in.type();
-    if(count != 0 || type != core::type::NONE)
-    {
-        impl->validate_type(_backend, type);
-    }
-
-    const auto validate_thresholds = []<class PixelT>(std::int64_t _lower, std::int64_t _upper)
-                                     {
-                                         SIGHT_THROW_IF(
-                                             "Threshold range must fit the image pixel type.",
-                                             std::cmp_less(_lower, std::numeric_limits<PixelT>::min())
-                                             || std::cmp_greater(_upper, std::numeric_limits<PixelT>::max())
-                                         );
-                                     };
-    if(type != core::type::NONE)
-    {
-        core::tools::dispatcher<core::tools::integer_types, decltype(validate_thresholds)>::invoke(
-            type,
-            _lower_threshold,
-            _upper_threshold
-        );
-    }
-
-    SIGHT_INFO("sight::compute: dispatching range threshold operation to '" << to_string(_backend) << "' backend.");
-
-    detail::execute(
-        _in,
-        _out,
-        count,
-        [&](const data::image& _source, data::image& _target)
+    extension::dispatch<threshold_provider>(
+        _backend,
+        [&](threshold_provider& _provider)
         {
-            impl->threshold(_source, _target, _lower_threshold, _upper_threshold, _binary);
+            const auto count = detail::validate_image(_in);
+            const auto type  = _in.type();
+            if(count != 0 || type != core::type::NONE)
+            {
+                _provider.validate_type(_backend, type);
+            }
+
+            const auto validate_thresholds = []<class PixelT>(std::int64_t _lower, std::int64_t _upper)
+                                             {
+                                                 SIGHT_THROW_IF(
+                                                     "Threshold range must fit the image pixel type.",
+                                                     std::cmp_less(_lower, std::numeric_limits<PixelT>::min())
+                                                     || std::cmp_greater(_upper, std::numeric_limits<PixelT>::max())
+                                                 );
+                                             };
+            if(type != core::type::NONE)
+            {
+                core::tools::dispatcher<core::tools::integer_types, decltype(validate_thresholds)>::invoke(
+                    type,
+                    _lower_threshold,
+                    _upper_threshold
+                );
+            }
+
+            SIGHT_INFO(
+                "sight::compute: dispatching range threshold operation to '" << to_string(_backend)
+                << "' backend."
+            );
+
+            detail::execute(
+                _in,
+                _out,
+                _provider,
+                &threshold_provider::threshold,
+                _lower_threshold,
+                _upper_threshold,
+                _binary
+            );
         });
 }
 

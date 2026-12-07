@@ -29,13 +29,132 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <future>
+#include <latch>
 #include <limits>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
 
 TEST_SUITE("sight::core::memory::buffer_object")
 {
+    namespace
+    {
+
+    struct test_representation final : sight::core::memory::buffer_representation
+    {
+        std::uint32_t value {42};
+        mutable unsigned downloads {};
+        bool fail {false};
+
+        //------------------------------------------------------------------------------
+
+        void download(void* _destination, std::size_t _size) const override
+        {
+            REQUIRE_EQ(_size, sizeof(value));
+            ++downloads;
+            if(fail)
+            {
+                std::memcpy(_destination, &value, sizeof(value) / 2);
+                throw std::runtime_error("injected download failure");
+            }
+
+            std::memcpy(_destination, &value, sizeof(value));
+        }
+    };
+
+    } // namespace
+
+    TEST_CASE("pixel_readers_overlap_and_exclude_writers")
+    {
+        auto storage = std::make_shared<sight::core::memory::buffer_object>(true);
+        storage->allocate(sizeof(std::uint32_t));
+        *static_cast<std::uint32_t*>(storage->host_data(true)) = 7;
+        std::future<std::uint32_t> second_reader;
+        std::future<void> writer;
+        std::latch writer_started(1);
+        {
+            const auto read = storage->read_access();
+            second_reader = std::async(
+                std::launch::async,
+                [&]
+            {
+                const auto other_read = storage->read_access();
+                return *static_cast<const std::uint32_t*>(other_read.data());
+            });
+            CHECK(second_reader.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
+            writer = std::async(
+                std::launch::async,
+                [&]
+            {
+                writer_started.count_down();
+                auto write                                          = storage->write_access();
+                *static_cast<std::uint32_t*>(write.writable_data()) = 9;
+            });
+            writer_started.wait();
+            CHECK(writer.wait_for(std::chrono::milliseconds(20)) == std::future_status::timeout);
+            CHECK_EQ(*static_cast<const std::uint32_t*>(read.data()), 7);
+        }
+        CHECK_EQ(second_reader.get(), 7);
+        writer.get();
+        CHECK_EQ(*static_cast<const std::uint32_t*>(storage->host_data(false)), 9);
+    }
+
+    TEST_CASE("lazy_materialization_is_shared_and_failed_download_is_retried")
+    {
+        auto storage = std::make_shared<sight::core::memory::buffer_object>(true);
+        storage->allocate(sizeof(std::uint32_t));
+        auto pin   = storage->lock();
+        auto* host = static_cast<std::uint32_t*>(pin.buffer());
+        *host = 7;
+        const auto host_version = storage->host_version();
+        auto representation     = std::make_shared<test_representation>();
+        {
+            auto write = storage->write_access();
+            write.publish(representation);
+        }
+        CHECK_EQ(storage->host_version(), host_version);
+        CHECK_EQ(representation->downloads, 0);
+        representation->fail = true;
+        {
+            const auto read = storage->read_access();
+            CHECK_THROWS_AS(static_cast<void>(read.data()), std::runtime_error);
+            CHECK_EQ(storage->host_version(), host_version);
+            CHECK_NE(storage->host_version(), storage->content_version());
+            CHECK_EQ(read.representation(), representation);
+        }
+        pin.reset();
+        CHECK(storage->is_locked());
+        CHECK_THROWS_AS(static_cast<void>(storage->host_data(true)), std::runtime_error);
+        CHECK_EQ(storage->host_version(), host_version);
+        CHECK(storage->is_locked());
+        representation->fail = false;
+        auto expected = std::make_shared<sight::core::memory::buffer_object>(true);
+        expected->allocate(sizeof(std::uint32_t));
+        *static_cast<std::uint32_t*>(expected->host_data(true)) = 42;
+        CHECK(*storage == *expected);
+        sight::core::memory::buffer_object::csptr alias = storage;
+        {
+            const auto read = alias->read_access();
+            CHECK_EQ(*static_cast<const std::uint32_t*>(read.data()), 42);
+            CHECK_EQ(storage->host_version(), storage->content_version());
+            CHECK_EQ(representation->downloads, 3);
+            CHECK_THROWS(storage->host_data(true));
+        }
+        CHECK_EQ(*static_cast<const std::uint32_t*>(storage->host_data(false)), 42);
+        CHECK_EQ(representation->downloads, 3);
+        CHECK_FALSE(storage->is_locked());
+        {
+            auto write = storage->write_access();
+            *static_cast<std::uint32_t*>(write.writable_data()) = 9;
+            CHECK_FALSE(write.representation());
+        }
+        CHECK_EQ(*static_cast<const std::uint32_t*>(alias->host_data(false)), 9);
+    }
+
 //------------------------------------------------------------------------------
 
     template<typename T>
@@ -191,6 +310,43 @@ TEST_SUITE("sight::core::memory::buffer_object")
             sight::core::memory::exception::memory
         );
         // CHECK_THROWS_AS( bo->reallocate(150), sight::core::memory::exception::memory);
+    }
+
+//------------------------------------------------------------------------------
+
+    TEST_CASE("scoped_buffer_access_tracks_host_versions")
+    {
+        using sight::core::memory::buffer_object;
+
+        auto storage = std::make_shared<buffer_object>();
+        storage->allocate(sizeof(std::uint32_t));
+        buffer_object::csptr alias = storage;
+        const auto initial_version = storage->content_version();
+
+        {
+            const auto read = alias->read_access();
+            CHECK(read.size() == sizeof(std::uint32_t));
+            CHECK(read.data() != nullptr);
+            CHECK_THROWS(static_cast<void>(read.writable_data()));
+            CHECK_THROWS(static_cast<void>(storage->write_access()));
+            CHECK_EQ(alias->content_version(), initial_version);
+        }
+
+        {
+            auto write = storage->write_access();
+            *static_cast<std::uint32_t*>(write.writable_data()) = 42;
+        }
+
+        CHECK(storage->content_version() > initial_version);
+        CHECK_EQ(storage->content_version(), storage->host_version());
+        {
+            const auto read = alias->read_access();
+            CHECK_EQ(*static_cast<const std::uint32_t*>(read.data()), 42);
+        }
+
+        const auto generation = storage->allocation_generation();
+        storage->reallocate(2 * sizeof(std::uint32_t));
+        CHECK(storage->allocation_generation() > generation);
     }
 
 //------------------------------------------------------------------------------

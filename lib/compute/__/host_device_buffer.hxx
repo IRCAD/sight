@@ -21,100 +21,190 @@
 
 #pragma once
 
+#include <compute/__/resource_manager.hpp>
+
 #include <Kokkos_Core.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <utility>
 
 namespace sight::compute::detail
 {
 
+/// Kernel access intent; output and inout use unpublished staging for storage-backed buffers.
 enum class buffer_access : std::uint8_t
 {
+    /// Reads current contents, reusing a compatible device copy.
     input,
+    /// Replaces all contents without uploading the previous value.
     output,
+    /// Initializes staging from current contents before modifying it.
     inout
 };
 
-/// Owns a temporary Kokkos buffer for backend adapters and transfers host data according to its role.
+/// Typed device allocation shared across access roles, with a budget reservation released after the view.
+template<class ExecSpace, class PixelT>
+struct device_representation final : core::memory::buffer_representation
+{
+    using view_type = Kokkos::View<PixelT*, typename ExecSpace::memory_space>;
+    std::shared_ptr<void> reservation;
+    view_type view;
+
+    /// Reserves and allocates _size elements in the execution space's selected default device.
+    device_representation(std::size_t _size, const char* _label) :
+        reservation(resource_manager::get().reserve(ExecSpace::name(), _size * sizeof(PixelT))),
+        view(_label, _size)
+    {
+    }
+
+    //------------------------------------------------------------------------------
+
+    /// Synchronously downloads the entire view; throws on a size mismatch or failed transfer.
+    void download(void* _destination, std::size_t _bytes) const override
+    {
+        SIGHT_THROW_IF("Compute download size mismatch.", _bytes != view.extent(0) * sizeof(PixelT));
+        Kokkos::View<PixelT*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > host(
+            static_cast<PixelT*>(_destination),
+            view.extent(0)
+        );
+        Kokkos::deep_copy(host, view);
+        resource_manager::get().record_download();
+    }
+};
+
+/**
+ * @brief Borrows cached input contents or owns unpublished output staging for one kernel call.
+ *
+ * Buffers participate in budget accounting and lazy host materialization.
+ * Keep runtime-use protection and the borrowed buffer guard alive through buffer
+ * destruction; publication is explicit and never performed by the destructor.
+ */
 template<class ExecSpace, class PixelT, buffer_access Access>
 class host_device_buffer
 {
 public:
 
-    using memory_space = ExecSpace::memory_space;
-    using view_type    = Kokkos::View<PixelT*, memory_space>;
+    using memory_space   = ExecSpace::memory_space;
+    using view_type      = Kokkos::View<PixelT*, memory_space>;
+    using representation = device_representation<ExecSpace, PixelT>;
 
-    host_device_buffer(const PixelT* _host_data, std::size_t _size, const char* _label)
-    requires(Access == buffer_access::input) :
-        m_host_input_data(_host_data),
-        m_host_output_data(nullptr),
-        m_device_data(_label, _size)
+    /// Acquires contents according to Access; _access must guard _storage and its byte size must match _size.
+    /// Inputs reuse compatible copies; outputs allocate staging; inout initializes staging by device or host copy.
+    /// Throws on invalid size, insufficient budget, or transfer/allocation failure.
+    host_device_buffer(
+        core::memory::buffer_object::csptr _storage,
+        core::memory::buffer_object::buffer_access_guard& _access,
+        std::size_t _size,
+        const char* _label
+    ) :
+        m_storage(std::move(_storage)),
+        m_access(&_access)
     {
-        copy_from_host(_size);
-    }
-
-    //------------------------------------------------------------------------------
-
-    host_device_buffer(PixelT* _host_data, std::size_t _size, const char* _label) :
-        m_host_input_data(_host_data),
-        m_host_output_data(_host_data),
-        m_device_data(_label, _size)
-    {
-        if constexpr(Access == buffer_access::input || Access == buffer_access::inout)
+        SIGHT_THROW_IF(
+            "Compute buffer size does not match its storage.",
+            _size > std::numeric_limits<std::size_t>::max() / sizeof(PixelT)
+            || _size * sizeof(PixelT) != _access.size()
+        );
+        std::shared_ptr<representation> current;
+        if constexpr(Access != buffer_access::output)
         {
-            copy_from_host(_size);
+            current = std::dynamic_pointer_cast<representation>(_access.representation());
+        }
+
+        if constexpr(Access == buffer_access::input)
+        {
+            m_representation = current;
+        }
+
+        if(!m_representation)
+        {
+            m_representation = std::make_shared<representation>(_size, _label);
+            m_device_data    = m_representation->view;
+            if constexpr(Access != buffer_access::output)
+            {
+                if(current)
+                {
+                    Kokkos::deep_copy(m_device_data, current->view);
+                }
+                else
+                {
+                    copy_from_host(static_cast<const PixelT*>(_access.data()), _size);
+                    resource_manager::get().record_upload();
+                }
+            }
+        }
+        else
+        {
+            m_device_data = m_representation->view;
         }
     }
 
     //------------------------------------------------------------------------------
 
+    /// Caches input copies or publishes output contents and records successful use.
+    /// Call only after kernel completion. Output and inout require a writable buffer guard.
+    void publish()
+    {
+        if constexpr(Access != buffer_access::input)
+        {
+            m_access->publish(m_representation);
+        }
+        else
+        {
+            m_access->cache(m_representation);
+        }
+
+        resource_manager::get().track(m_storage, m_representation, ExecSpace::name());
+    }
+
+    //------------------------------------------------------------------------------
+
+    /// Returns the borrowed device pointer for kernel launch; callers must respect Access.
     [[nodiscard]] PixelT* data() noexcept
     {
         return m_device_data.data();
-    }
-
-    //------------------------------------------------------------------------------
-
-    void copy_to_host(const ExecSpace& _exec) const
-    {
-        if constexpr(Access == buffer_access::output || Access == buffer_access::inout)
-        {
-            Kokkos::View<PixelT*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > host_view(
-                m_host_output_data,
-                m_device_data.extent(0)
-            );
-            Kokkos::deep_copy(_exec, host_view, m_device_data);
-        }
     }
 
 private:
 
     //------------------------------------------------------------------------------
 
-    void copy_from_host(std::size_t _size)
+    /// Synchronously initializes the device view from the borrowed host input.
+    void copy_from_host(const PixelT* _host_data, std::size_t _size)
     {
         Kokkos::View<const PixelT*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > host_view(
-            m_host_input_data,
+            _host_data,
             _size
         );
         Kokkos::deep_copy(m_device_data, host_view);
     }
 
-    const PixelT* m_host_input_data;
-    PixelT* m_host_output_data;
+    std::shared_ptr<representation> m_representation;
     view_type m_device_data;
+    core::memory::buffer_object::csptr m_storage;
+    core::memory::buffer_object::buffer_access_guard* m_access {nullptr};
 };
 
-/// Invokes a kernel with each buffer's device pointer and copies outputs back before returning.
+/// Launches with borrowed device pointers, then fences before publishing cached contents.
+/// If launch or transfer fails, fences submitted work and rethrows without publishing storage-backed outputs.
 template<class ExecSpace, class Function, class ... Buffers>
 void with_host_device_buffers(const ExecSpace& _exec, Function&& _function, Buffers& ... _buffers)
 {
-    std::invoke(std::forward<Function>(_function), _exec, _buffers.data() ...);
-    (_buffers.copy_to_host(_exec), ...);
-    _exec.fence();
+    try
+    {
+        std::invoke(std::forward<Function>(_function), _exec, _buffers.data() ...);
+        _exec.fence();
+    }
+    catch(...)
+    {
+        // A launcher can fail after submitting work that still borrows these buffers.
+        _exec.fence();
+        throw;
+    }
+    (_buffers.publish(), ...);
 }
 
 } // namespace sight::compute::detail

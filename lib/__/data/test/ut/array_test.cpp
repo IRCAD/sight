@@ -29,6 +29,22 @@
 
 TEST_SUITE("sight::data::array")
 {
+    TEST_CASE("buffer_access_retains_storage_after_array_destruction")
+    {
+        auto array = std::make_shared<sight::data::array>();
+        array->resize({1}, sight::core::type::UINT32, true);
+        std::weak_ptr<sight::core::memory::buffer_object> storage = array->get_buffer_object();
+        {
+            auto access = array->write_access();
+            auto* value = static_cast<std::uint32_t*>(access.writable_data());
+            *value = 42;
+            array.reset();
+            CHECK_FALSE(storage.expired());
+            CHECK_EQ(*value, 42);
+        }
+        CHECK(storage.expired());
+    }
+
 //-----------------------------------------------------------------------------
 
     TEST_CASE("allocation")

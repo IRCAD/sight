@@ -1,122 +1,165 @@
-# Compute operations
+# Compute
 
-The `compute` library dispatches typed operations to backend providers. Operation APIs live in separate libraries,
-such as `compute_image`; consumers link only the APIs they use. Implementations can provide a CPU reference, a
-Threads implementation, or a Kokkos backend.
+Sight's compute libraries provide backend-independent operations with CPU, Threads, CUDA, HIP and SYCL
+implementations. Link the operation library you need, such as `compute_image`; backend modules provide the kernels.
+Core and data libraries have no Kokkos dependency.
 
-## Add an in-tree operation
+## Calling an operation
 
-### 1. Define the API
+Activate the required backend runtime and include its module in the application's dependencies. Then call the
+operation API with locked Sight objects. The API accepts object references, not lock wrappers or raw host pointers.
 
-In the operation library, define a backend-neutral `operation_provider` subclass and a public wrapper that resolves
-the provider with `extension::get_kernel<Provider>()` and forwards the call. Export the provider interface with the
-library's export macro, especially on Windows. Keep common argument validation in the wrapper.
+Backend selection follows these rules:
 
-`get_kernel()` requires an active runtime and a matching implementation. It throws `std::logic_error` if either is
-unavailable. The provider's `classname()` is the runtime key used by declarations and dispatch.
+| Selection | Behavior |
+|---|---|
+| Automatic | First active implementation in CUDA, SYCL, HIP, Threads, CPU order. |
+| CPU | Uses Threads when active and supported; otherwise CPU. |
+| Explicit GPU backend | Requires that backend and operation; no fallback. |
 
-### 2. Register the operation
+Dispatch throws `std::logic_error` if the runtime or implementation is unavailable. Supported pixel types may vary
+by backend.
 
-Register the qualified operation name in its library's `CMakeLists.txt`:
+### Buffer access
 
-```cmake
-sight_compute_register_operation(sight::compute::mesh::median)
-```
+Object locks protect object state. Dump locks keep host allocations available. Buffer-access guards coordinate
+reads and writes to shared storage:
 
-Use the `sight::compute::<folder>::<name>` naming convention and keep operation names unique. For a new top-level
-folder under `lib/compute/`, add its `CMakeLists.txt` to `lib/compute/CMakeLists.txt`.
+| Access | Effect |
+|---|---|
+| `read_access()` | Allows concurrent readers. |
+| `write_access()` | Excludes other buffer scopes and allocation changes. |
+| `guard.data()` | Returns current host bytes, downloading if necessary. |
+| `guard.writable_data()` | Returns current host bytes and invalidates the device copy. Requires write access. |
 
-### 3. Add a CPU reference provider
+Acquiring a guard alone does not transfer data. Keep it alive while using its pointers. Guards stay on their acquiring
+thread; nested scopes on the same storage throw.
 
-Implement a provider in a backend module, register its factory with `SIGHT_COMPUTE_REGISTER_KERNEL_FACTORY`, and
-declare it in that module's `rc/plugin.xml`:
+Existing pointers and iterators also materialize current contents. Mutable access invalidates the device copy.
+Keep a dump lock while using these pointers; do not retain them across compute writes or use them concurrently
+with compute. Mutable host access inside a read-only buffer scope throws.
 
-```xml
-<plugin id="example::module::compute::cpu" library="true">
-    <requirement id="sight::module::compute" />
-    <extension implements="sight::compute::extension::operation">
-        <class>example::module::compute::cpu::median</class>
-        <type>sight::compute::mesh::median_provider</type>
-        <backend>cpu</backend>
-    </extension>
-</plugin>
-```
+### GPU residency and memory budget
 
-Add the backend module to the application's CMake dependencies so its descriptor is included in the profile. Dispatch
-starts the owning module on demand. A `library="true"` module still needs a plugin class registered with
-`SIGHT_REGISTER_PLUGIN`.
+Completed device allocations belong to shared buffer storage, so shallow aliases and successive service updates
+reuse them. Operations compute into private staging and publish only completed results. CPU reads download lazily;
+metadata access does not. Incompatible backend or pixel-type representations transfer through host memory.
 
-The compute module owns the `sight::compute::extension::operation` point; backend modules declare implementations
-through it. Declarations are parsed on first dispatch. If modules are added or enabled later, call
-`sight::compute::extension::kernel::parse_plugin_infos()` to refresh the registry. Conflicting declarations throw
-without replacing the existing registry. Backend IDs are `cpu`, `threads`, `cuda`, `hip`, and `sycl`; duplicate
-operation/backend declarations are invalid unless their runtime qualifiers differ.
+The resource manager has a default budget of **1 GiB per execution domain**, including staging allocations.
+An execution domain currently uses the backend's selected default device; explicit multi-device selection is not
+supported.
 
-### 4. Add a Kokkos implementation
+- Set the budget with `resource_manager::get().set_budget(bytes)` before allocation or after `drain()`.
+- Eviction uses least-recently-used order based on successful use. Active scopes and leased representations are skipped.
+- Device-only contents are downloaded before eviction.
+- Allocation fails if the request exceeds the budget or insufficient inactive capacity can be reclaimed.
+- `statistics()` reports resident bytes, allocations, evictions and transfers.
 
-Keep the operation API and CPU reference independent of Kokkos. In-tree CMake generates provider registrations,
-implementation declarations, and test wrappers from the operation inventory. Register the Kokkos kernel with
-`sight_compute_register_kokkos_kernel(NAME ...)`; do not add per-operation entries to backend CMake files or
-`plugin.xml` files.
+### Errors and shutdown
 
-Place the adapter beside the kernel at
-`compute/<operation-folder>/parallel/<name>.hxx`. The adapter maps operation arguments to the kernel;
-`<compute/__/host_device_buffer.hxx>` provides typed host/device buffers with input, output, and in/out roles.
-Define compile-time dispatch types in the adapter and report runtime support in `supports_type()`. Add `FLOAT64`
-only when the adapter supports it; SYCL adapters can specify support separately with `SYCL_ADAPTER_ARGUMENTS`.
+Host access and content comparisons may throw during download, including comparisons of objects containing images
+or arrays. Downloads write directly to host storage. On failure, host bytes remain stale and protected against
+dumping, the device copy is retained, and the error propagates. Subsequent host access retries the download.
 
-Add the kernel test body at `compute/<operation-folder>/test/kernels/<name>.hpp`. Keep generated files in the build
-tree.
+Service updates log standard exceptions and propagate them through their futures. Observe asynchronous futures when
+handling failures. Use slots or `worker::post_task()` to capture asynchronous exceptions; raw worker callbacks and
+GUI event handlers must catch and report them.
 
-### 5. Expose an operation as a filter (optional)
+Shutdown rejects new operations, waits for admitted calls, drains cached resources, then finalizes Kokkos.
+Release buffer scopes before stopping a backend. Call `drain()` explicitly to handle writeback failures before
+shutdown: failure to preserve data during the module's stop is fatal.
 
-To make an operation application-configurable, implement a `sight::service::filter` and register it with the standard
-`sight::service::extension::factory` in the module's `plugin.xml`. The filter can call the typed operation API from
-`updating()`. A filter that implements its algorithm directly does not need a compute provider.
+## Implementing an operation
 
-## Runtime contract
+### API and execution
 
-An application must activate the required backend before dispatch. Installing a module, finding its XML declaration,
-or constructing a kernel does not activate a runtime. Explicit backend selection does not fall back when an
-implementation is missing.
+Define an exported, backend-neutral `operation_provider` subclass and a public wrapper. Put common validation in
+the wrapper; declare backend-specific type support in `supports_type()`.
 
-Automatic dispatch considers active backends with a matching implementation in CUDA, SYCL, HIP, Threads, then CPU
-order. A `cpu` selection uses Threads when Threads is active and implements that operation. Scalar support can vary
-by backend or runtime variant; document it in the public contract and keep each provider's dispatch behavior
-consistent.
-
-Acquire a runtime-use guard at the start of each Kokkos operation method, before creating execution spaces or buffers:
+Use `extension::dispatch<Provider>()` around allocation, computation and publication:
 
 ```cpp
-const auto runtime_use = acquire_runtime_use();
+extension::dispatch<flip_provider>(backend, [&](flip_provider& provider)
+{
+    detail::validate_image(input);
+    detail::execute(input, output, provider, &flip_provider::flip, axes);
+});
 ```
 
-Keep it alive through Kokkos work and temporary-buffer destruction. Providers share the runtime initialized by Sight;
-they must not initialize or finalize Kokkos. Shutdown rejects new guarded calls, waits for in-flight calls, then
-fences and finalizes the runtime. Do not call a retained provider after its backend stops. Each dispatch constructs a
-fresh kernel, and providers must not retain caller-owned pointers or locks.
+For images, `detail::execute()` creates a private result for the provider, validates it, then publishes its contents
+and pixel descriptor. The provider allocates the result and chooses its dimensions, type, format and empty-input
+behavior, including when sizing requires backend computation. Threshold and flip preserve the input layout and
+skip kernels for empty inputs.
 
-## Image operation contract
+The input reference lets the helper reject layout changes when input and output share storage. Detach the output
+before changing such a layout. Input and result descriptors must match their storage. Other metadata and signals
+remain the caller's responsibility.
 
-Image operation wrappers accept `data::image` references, not buffers or lock wrappers. Acquire Sight's usual locks
-before passing the referenced images. Providers borrow these references for the call and must not retain them.
+Provider rules:
 
-Input dimensions must be canonical, and their checked byte count must match the backing storage. Empty images do not
-run a kernel.
+- Borrow arguments only for the call; do not retain pointers, locks or provider references afterward.
+- Release input buffer scopes before publishing, including for in-place operations.
+- Use `host_device_buffer` with shared storage and a matching access guard for Kokkos buffers.
+  Input buffers reuse cached data; output buffers allocate staging; in/out buffers initialize staging from current data.
+- Fence kernel work before publishing or releasing borrowed memory.
+- Use Sight's runtime; do not initialize or finalize Kokkos or acquire a second runtime lease.
 
-The input defines pixel type, dimensions, and component count; the output pixel descriptor is set to match. The caller
-is responsible for other metadata and signals. Detach an output from shared images before changing its pixel
-descriptor. Kokkos adapters use temporary host-backed images and transfer data on each call; persistent device
-residency is not available.
+Dispatch keeps the runtime alive until its callback and cleanup finish. It does not wait for GPU work on the
+provider's behalf. Raw provider lookup in `extension::kernel` is for discovery and tests, not operation execution.
+
+### Registration
+
+1. Add the operation library under `lib/compute/` and include it from the parent CMake file.
+2. Register the operation using its qualified name:
+
+   ```cmake
+   sight_compute_register_operation(sight::compute::mesh::median)
+   ```
+
+3. Implement a CPU reference provider and register its factory:
+
+   ```cpp
+   SIGHT_COMPUTE_REGISTER_KERNEL_FACTORY(example::module::compute::cpu::median, make_median);
+   ```
+
+4. Declare the implementation in the backend module's `rc/plugin.xml`:
+
+   ```xml
+   <plugin id="example::module::compute::cpu" library="true">
+       <requirement id="sight::module::compute" />
+       <extension implements="sight::compute::extension::operation">
+           <class>example::module::compute::cpu::median</class>
+           <type>sight::compute::mesh::median_provider</type>
+           <backend>cpu</backend>
+       </extension>
+   </plugin>
+   ```
+
+The class is the implementation ID; the type is the provider's `classname()`. Backend IDs are `cpu`, `threads`,
+`cuda`, `hip` and `sycl`. Duplicate operation/backend declarations require distinct runtime qualifiers.
+Modules need a plugin registered with `SIGHT_REGISTER_PLUGIN`, including `library="true"` modules.
+
+Declarations are parsed on first dispatch. Dispatch starts the implementation module on demand, but this does not
+replace backend runtime activation. After adding or enabling modules, refresh declarations with
+`extension::kernel::parse_plugin_infos()`. Conflicting declarations are rejected without replacing the registry.
+
+### Kokkos implementations
+
+Place the adapter at `compute/<folder>/parallel/<name>.hxx` and register it with
+`sight_compute_register_kokkos_kernel(NAME ...)`. CMake generates backend declarations, registrations and test wrappers;
+do not add per-operation entries to backend manifests. Generated files belong in the build tree.
+
+Keep Kokkos out of the public API and CPU reference. Define compile-time dispatch types in the adapter and match
+them in `supports_type()`. Register `FLOAT64` only if supported; use `SYCL_ADAPTER_ARGUMENTS` for SYCL-specific support.
+Put the shared kernel tests in `compute/<folder>/test/kernels/<name>.hpp`.
+
+To expose an operation in application XML, add a `service::filter` that calls it from `updating()` and register the
+service through `service::extension::factory`.
 
 ## External projects
 
-External projects can add operations for the existing backend IDs. Use Sight's installed CMake helpers and packages;
-do not build another Kokkos runtime.
-
-### Register an operation
-
-Include the installed helpers, create an operation library, and register it:
+External projects can add operations for existing backend IDs using Sight's installed helpers and Kokkos packages.
+Do not build another Kokkos runtime.
 
 ```cmake
 include("${sight_DIR}/compute/register.cmake")
@@ -128,38 +171,34 @@ sight_compute_register_operation(example::compute::mesh::remesh TARGET compute_m
 sight_compute_register_kokkos_kernel(NAME remesh)
 ```
 
-The consumer namespace is independent of Sight. For this example, providers are generated in
-`example::compute::mesh` and adapters in `example::compute::detail::{serial,parallel}`. Use `TARGET` to record the
-operation library's dependencies; `sight_compute_get_operation_targets()` exposes them to backend generation.
+The operation namespace is project-specific. Here providers use `example::compute::mesh`, and adapters use
+`example::compute::detail::{serial,parallel}`. `TARGET` records dependencies for backend generation.
 
-### Build Kokkos kernels
+### Building backends
 
-Use `compute/<operation-folder>/parallel/<name>.hxx` for the adapter. Imported targets provide dependencies and
-compile options, not compilers. HIP and SYCL may need child projects using their vendor compilers; keep vendor flags
-and headers private to the kernel target.
+Imported Kokkos targets supply dependencies and flags, not compilers. HIP and SYCL may require vendor-compiled child
+projects. Keep vendor headers and options private to kernel targets.
 
-`KokkosBackends` supports `COMPONENTS threads`, `cuda`, `hip`, or `sycl` to import only the requested package.
-Without components it imports all installed backends. `KokkosBackends_<backend>_CONFIG` reports which backend
-packages are installed without importing unrequested ones.
+| Helper | Purpose |
+|---|---|
+| `KokkosBackends` | Imports installed backends; `COMPONENTS threads cuda hip sycl` limits imports to the selected components. |
+| `KokkosBackends_<backend>_CONFIG` | Reports an installed package without importing it. |
+| `sight_compute_get_operation_targets()` | Returns registered operation-library targets. |
+| `ConsumerKernels.cmake` | Provides `sight_compute_export_operation_targets()` and `sight_compute_add_consumer_kernels()` for HIP/SYCL child builds. |
+| `Compilers.cmake` | Discovers HIP and oneAPI compilers. |
+| `SyclArchitecture.cmake` | Resolves SYCL architecture settings. |
 
-`ConsumerKernels.cmake` provides `sight_compute_export_operation_targets()` and
-`sight_compute_add_consumer_kernels()` for HIP/SYCL child builds. These use the operation targets' build-tree exports.
-`Compilers.cmake` provides shared HIP and oneAPI compiler discovery; `SyclArchitecture.cmake` provides the shared SYCL
-architecture resolver.
+### Plugins and tests
 
-### Register consumer implementations and tests
-
-For lifecycle plugins, pass `REGISTRATION_FUNCTION <unique_name>` to the CPU/Kokkos source generator, then call that
-function from the module's `plugin.cpp` `start()` method. This also applies when the registration function belongs to
-a separate vendor-compiled library. Generate sources before creating the module:
+Pass `REGISTRATION_FUNCTION <unique_name>` to the CPU/Kokkos source generator and call the generated function from
+the module plugin's `start()`. Generate sources before creating the module, including when registration lives in a
+vendor-compiled library:
 
 ```cmake
 sight_add_target(module_compute_cpu TYPE MODULE SOURCES "${registration_source}" "${plugin_source}")
 ```
 
-Use `sight_compute_generate_builtin_backend_plugin()` for standard backend manifests. Its defaults preserve Sight's
-built-in plugin IDs and implementations; consumer modules can override `PLUGIN_NAMESPACE`, `REQUIREMENT`,
-`IMPLEMENTATIONS`, and `OUTPUT` while using the same generator:
+Use `sight_compute_generate_builtin_backend_plugin()` for backend manifests. Override its defaults for consumer modules:
 
 ```cmake
 sight_compute_generate_builtin_backend_plugin(
@@ -170,17 +209,17 @@ sight_compute_generate_builtin_backend_plugin(
 )
 ```
 
-For a consumer operation manifest, pass `NO_EXTENSION_POINT` to `sight_compute_generate_operation_plugin()`; Sight
-declares the shared extension point. `sight_compute_add_registered_kernel_tests()` accepts `MODULE_PREFIX`,
-`OUTPUT_SOURCES`, and `RESTART_MODULE`. When using `OUTPUT_SOURCES`, append its optional
-`<output>_CTEST_PROPERTIES` file to `TEST_INCLUDE_FILES` after creating the test target so unavailable GPU execution
-is reported as skipped.
+`OUTPUT` selects the manifest path. Pass `NO_EXTENSION_POINT` to `sight_compute_generate_operation_plugin()`:
+Sight already declares the shared extension point.
 
-For a manually registered non-Kokkos implementation, use the factory macro directly:
+For tests, `sight_compute_add_registered_kernel_tests()` accepts `MODULE_PREFIX`, `OUTPUT_SOURCES` and `RESTART_MODULE`.
+With `OUTPUT_SOURCES`, append the optional `<output>_CTEST_PROPERTIES` file to the test target's `TEST_INCLUDE_FILES`
+so unavailable GPUs are reported as skipped.
 
-```cpp
-SIGHT_COMPUTE_REGISTER_KERNEL_FACTORY(example::module::compute::cpu::median, make_median);
-```
+## Tests
 
-The first argument is the implementation ID from its declaration; the second is the factory function. This lets a
-vendor-compiled implementation register without exposing its concrete device type to the host compiler.
+| Target | Coverage |
+|---|---|
+| `compute_image_ut` | Image validation, dispatch and staged-result publication. |
+| Backend kernel tests | Operation results and device residency on each enabled backend. |
+| `compute_resource_manager_ut` | Production threshold/flip/threshold service pipeline: transfers, results, metadata, signals and memory accounting. Selects CUDA, HIP or SYCL; skips when none is usable. |

@@ -35,6 +35,7 @@
 #include <future>
 #include <latch>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -67,7 +68,8 @@ struct registry_fixture
 static void declare_test_kernel(
     backend_t _backend,
     std::string_view _operation,
-    std::shared_ptr<operation_provider> _provider
+    std::shared_ptr<operation_provider> _provider,
+    std::optional<kokkos_provider_t> _runtime = std::nullopt
 )
 {
     const auto implementation = std::string(_operation) + "." + std::string(to_string(_backend));
@@ -90,7 +92,7 @@ static void declare_test_kernel(
                 .operation      = std::string(_operation),
                 .implementation = implementation,
                 .backend        = _backend,
-                .runtime        = std::nullopt,
+                .runtime        = _runtime,
                 .module         = nullptr
             });
     }
@@ -192,21 +194,27 @@ class guarded_custom_operation final : public operation_provider
 {
 public:
 
+    SIGHT_DECLARE_CLASS(guarded_custom_operation, operation_provider);
+
     //------------------------------------------------------------------------------
 
     void execute(bool _fail = false)
     {
-        const auto runtime_use = acquire_runtime_use();
+        ++m_calls;
         if(_fail)
         {
             throw std::runtime_error("Custom operation failed");
         }
     }
+
+    unsigned m_calls {};
 };
 
 class blocking_custom_operation final : public operation_provider
 {
 public:
+
+    SIGHT_DECLARE_CLASS(blocking_custom_operation, operation_provider);
 
     blocking_custom_operation(std::latch& _started, std::latch& _continue) :
         m_started(_started),
@@ -218,7 +226,6 @@ public:
 
     void execute()
     {
-        const auto runtime_use = acquire_runtime_use();
         if(m_call_count.fetch_add(1) == 0)
         {
             m_started.count_down();
@@ -383,16 +390,48 @@ TEST_SUITE("sight::compute::registry")
 
     TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "custom_kokkos_operation_releases_use_after_exception")
     {
+        using sight::compute::backend_t;
+        using sight::compute::extension::dispatch;
+        using sight::compute::ut::guarded_custom_operation;
         constexpr auto runtime = sight::compute::kokkos_provider_t::host;
-        sight::compute::ut::guarded_custom_operation operation;
-        CHECK_THROWS_AS(operation.execute(), std::logic_error);
-        operation.bind_kokkos_runtime(runtime);
-        CHECK_THROWS_AS(operation.execute(), std::logic_error);
+        auto operation         = std::make_shared<guarded_custom_operation>();
+        sight::compute::ut::declare_test_kernel(
+            backend_t::threads,
+            guarded_custom_operation::classname(),
+            operation,
+            runtime
+        );
+        const sight::compute::ut::scoped_backend_runtime backend(backend_t::threads);
+        const auto execute = [](guarded_custom_operation& _operation){_operation.execute();};
+        CHECK_THROWS_AS(dispatch<guarded_custom_operation>(backend_t::threads, execute), std::logic_error);
 
         sight::compute::acquire_kokkos_runtime(runtime);
         sight::compute::activate_kokkos_runtime(runtime);
-        CHECK_NOTHROW(operation.execute());
-        CHECK_THROWS_AS(operation.execute(true), std::runtime_error);
+        CHECK_NOTHROW(dispatch<guarded_custom_operation>(backend_t::threads, execute));
+        std::size_t users_during_cleanup = 0;
+        CHECK_THROWS_AS(
+            dispatch<guarded_custom_operation>(
+                backend_t::threads,
+                [&](guarded_custom_operation& _operation)
+        {
+            struct cleanup_probe
+            {
+                std::size_t& users;
+
+                ~cleanup_probe()
+                {
+                    auto& reg = sight::compute::detail::get_backend_registry();
+                    std::scoped_lock lock(reg.mutex);
+                    users = reg.active_kokkos_runtime_users;
+                }
+            };
+            const cleanup_probe cleanup {users_during_cleanup};
+            _operation.execute();
+            _operation.execute(true);
+        }),
+            std::runtime_error
+        );
+        CHECK_EQ(users_during_cleanup, 1);
         {
             auto& reg = sight::compute::detail::get_backend_registry();
             std::scoped_lock lock(reg.mutex);
@@ -400,29 +439,62 @@ TEST_SUITE("sight::compute::registry")
         }
 
         sight::compute::close_kokkos_runtime(runtime);
-        CHECK_THROWS_AS(operation.execute(), std::logic_error);
+        CHECK_THROWS_AS(dispatch<guarded_custom_operation>(backend_t::threads, execute), std::logic_error);
         sight::compute::wait_for_kokkos_runtime_users(runtime);
+        CHECK_EQ(operation->m_calls, 3);
+        sight::compute::ut::remove_test_kernel(backend_t::threads, guarded_custom_operation::classname());
     }
 
     TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "kokkos_shutdown_waits_for_provider_calls")
     {
+        using sight::compute::backend_t;
+        using sight::compute::extension::dispatch;
+        using sight::compute::ut::blocking_custom_operation;
         constexpr auto runtime = sight::compute::kokkos_provider_t::host;
         std::latch call_started(1);
         std::latch continue_call(1);
         auto provider = std::make_shared<sight::compute::ut::blocking_custom_operation>(call_started, continue_call);
-        provider->bind_kokkos_runtime(runtime);
+        sight::compute::ut::declare_test_kernel(
+            backend_t::threads,
+            blocking_custom_operation::classname(),
+            provider,
+            runtime
+        );
+        const sight::compute::ut::scoped_backend_runtime backend(backend_t::threads);
 
         sight::compute::acquire_kokkos_runtime(runtime);
         sight::compute::activate_kokkos_runtime(runtime);
-        auto operation = std::async(std::launch::async, [provider]{provider->execute();});
+        auto operation = std::async(
+            std::launch::async,
+            []
+        {
+            dispatch<blocking_custom_operation>(
+                backend_t::threads,
+                [](blocking_custom_operation& _provider)
+            {
+                _provider.execute();
+                // Already admitted work must complete even after shutdown closes the gate.
+                _provider.execute();
+            });
+        });
         call_started.wait();
 
         sight::compute::close_kokkos_runtime(runtime);
-        CHECK_THROWS_AS(provider->execute(), std::logic_error);
+        CHECK_THROWS_AS(
+            dispatch<blocking_custom_operation>(
+                backend_t::threads,
+                [](blocking_custom_operation& _provider)
+        {
+            _provider.execute();
+        }),
+            std::logic_error
+        );
         CHECK_EQ(provider->call_count(), std::size_t(1));
         continue_call.count_down();
         operation.get();
+        CHECK_EQ(provider->call_count(), std::size_t(2));
         sight::compute::wait_for_kokkos_runtime_users(runtime);
+        sight::compute::ut::remove_test_kernel(backend_t::threads, blocking_custom_operation::classname());
     }
 
     TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "kokkos_runtime_use_move_releases_only_once")
@@ -467,14 +539,14 @@ TEST_SUITE("sight::compute::default_backend_for_operation")
 
         acquire_kokkos_runtime(kokkos_provider_t::cuda);
         CHECK_THROWS_AS(default_backend_for_operation<ut::stub_custom_operation>(), std::logic_error);
-        CHECK_THROWS_AS(extension::get_kernel<ut::stub_custom_operation>(backend_t::threads), std::logic_error);
+        CHECK_THROWS_AS(extension::kernel::get_kernel<ut::stub_custom_operation>(backend_t::threads), std::logic_error);
         {
             std::scoped_lock lock(reg.mutex);
             reg.kernels.back().runtime = kokkos_provider_t::cuda;
         }
 
         CHECK_EQ(default_backend_for_operation<ut::stub_custom_operation>(), backend_t::threads);
-        CHECK(extension::get_kernel<ut::stub_custom_operation>() != nullptr);
+        CHECK(extension::kernel::get_kernel<ut::stub_custom_operation>() != nullptr);
     }
 
     TEST_CASE_FIXTURE(

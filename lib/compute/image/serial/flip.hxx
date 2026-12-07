@@ -48,10 +48,12 @@ struct flip_cpu_functor
             return;
         }
 
-        const auto* input     = image.begin<PixelT>().operator->();
-        auto* output          = _out.begin<PixelT>().operator->();
-        const auto& extents   = image.size();
-        const auto components = image.num_components();
+        const auto input_access = image.read_access();
+        auto output_access      = _out.write_access();
+        const auto* input       = static_cast<const PixelT*>(input_access.data());
+        auto* output            = static_cast<PixelT*>(output_access.writable_data());
+        const auto& extents     = image.size();
+        const auto components   = image.num_components();
         std::vector<PixelT> input_copy;
         if(input == output)
         {
@@ -90,6 +92,12 @@ public:
         const std::array<bool, 3>& _flip_axes
     ) override
     {
+        _out.resize(_in.size(), _in.type(), _in.pixel_format());
+        if(_in.num_elements() == 0)
+        {
+            return;
+        }
+
         using sight::core::tools::dispatcher;
         using sight::core::tools::supported_dispatcher_types;
         dispatcher<supported_dispatcher_types, flip_cpu_functor>::invoke(

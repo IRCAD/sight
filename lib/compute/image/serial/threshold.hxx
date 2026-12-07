@@ -47,8 +47,10 @@ struct threshold_cpu_functor
         const auto upper           = static_cast<PixelT>(_upper);
         constexpr PixelT max_value = std::numeric_limits<PixelT>::max();
 
-        const auto* input = _in.begin<PixelT>().operator->();
-        auto* output      = _out.begin<PixelT>().operator->();
+        const auto input_access = _in.read_access();
+        auto output_access      = _out.write_access();
+        const auto* input       = static_cast<const PixelT*>(input_access.data());
+        auto* output            = static_cast<PixelT*>(output_access.writable_data());
 
         for(std::size_t i = 0 ; i < _in.num_elements() ; ++i)
         {
@@ -72,6 +74,12 @@ public:
         bool _binary
     ) override
     {
+        _out.resize(_in.size(), _in.type(), _in.pixel_format());
+        if(_in.num_elements() == 0)
+        {
+            return;
+        }
+
         sight::core::tools::dispatcher<sight::core::tools::integer_types, threshold_cpu_functor>::invoke(
             _in.type(),
             _in,

@@ -22,6 +22,7 @@
 #include <compute/__/backend/detail/registry.hpp>
 #include <compute/__/backend/runtime.hpp>
 #include <compute/__/extension/kernel.hpp>
+#include <compute/image/detail.hpp>
 #include <compute/image/flip.hpp>
 #include <compute/image/test/kernels/image.hpp>
 #include <compute/image/threshold.hpp>
@@ -30,6 +31,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -125,12 +127,18 @@ public:
 
     void threshold(
         const data::image& _input,
-        [[maybe_unused]] data::image& _output,
+        data::image& _output,
         std::int64_t _lower,
         std::int64_t _upper,
         bool _binary
     ) override
     {
+        _output.resize(_input.size(), _input.type(), _input.pixel_format());
+        if(_input.num_elements() == 0)
+        {
+            return;
+        }
+
         ++calls;
         input  = &_input;
         lower  = _lower;
@@ -163,10 +171,16 @@ public:
 
     void flip(
         const data::image& _input,
-        [[maybe_unused]] data::image& _output,
+        data::image& _output,
         const std::array<bool, 3>& _axes
     ) override
     {
+        _output.resize(_input.size(), _input.type(), _input.pixel_format());
+        if(_input.num_elements() == 0)
+        {
+            return;
+        }
+
         ++calls;
         input = &_input;
         axes  = _axes;
@@ -183,6 +197,147 @@ namespace image = sight::compute::image;
 namespace ut    = sight::compute::ut;
 
 using sight::compute::backend_t;
+
+TEST_SUITE("sight::compute::image::staged_output")
+{
+    TEST_CASE("publishes_operation_defined_layout")
+    {
+        struct layout_provider
+        {
+            //------------------------------------------------------------------------------
+
+            void compute(const data::image& /*_input*/, data::image& _result, std::uint16_t _first)
+            {
+                _result.resize({2, 1, 1}, core::type::UINT16, data::image::pixel_format_t::rgb);
+                auto access  = _result.write_access();
+                auto* pixels = static_cast<std::uint16_t*>(access.writable_data());
+                const std::array<std::uint16_t, 6> values {_first, 200, 300, 400, 500, 600};
+                std::copy(values.begin(), values.end(), pixels);
+            }
+        };
+        layout_provider provider;
+        auto input  = make_compute_test_image(std::vector<std::uint8_t> {1, 2, 3, 4}, {4, 1, 1});
+        auto output = make_compute_test_image(std::vector<std::uint8_t> {9}, {1, 1, 1});
+        image::detail::execute(
+            *input,
+            *output,
+            provider,
+            &layout_provider::compute,
+            std::uint16_t {100
+            });
+
+        CHECK_EQ(output->size(), (data::image::size_t {2, 1, 1}));
+        CHECK_EQ(output->type(), core::type::UINT16);
+        CHECK_EQ(output->pixel_format(), data::image::pixel_format_t::rgb);
+        CHECK_EQ(
+            compute_test_pixels<std::uint16_t>(*output),
+            (std::vector<std::uint16_t> {100, 200, 300, 400, 500, 600})
+        );
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*input), (std::vector<std::uint8_t> {1, 2, 3, 4}));
+    }
+
+    TEST_CASE("failed_or_invalid_result_preserves_output")
+    {
+        struct failing_provider
+        {
+            //------------------------------------------------------------------------------
+
+            void fail(const data::image& /*_input*/, data::image& _result)
+            {
+                _result.resize({3, 1, 1}, core::type::UINT16, data::image::pixel_format_t::rgb);
+                throw std::runtime_error("computation failed after allocation");
+            }
+
+            //------------------------------------------------------------------------------
+
+            void invalid(const data::image& /*_input*/, data::image& _result, data::image::csptr _source)
+            {
+                _result.copy_information(_source);
+            }
+        };
+        failing_provider provider;
+        auto input  = make_compute_test_image(std::vector<std::uint8_t> {1, 2}, {2, 1, 1});
+        auto output = make_compute_test_image(std::vector<std::uint8_t> {9}, {1, 1, 1});
+        CHECK_THROWS_AS(
+            image::detail::execute(
+                *input,
+                *output,
+                provider,
+                &failing_provider::fail
+            ),
+            std::runtime_error
+        );
+        CHECK_THROWS(
+            image::detail::execute(
+                *input,
+                *output,
+                provider,
+                &failing_provider::invalid,
+                input
+            )
+        );
+        CHECK_EQ(output->size(), (data::image::size_t {1, 1, 1}));
+        CHECK_EQ(output->type(), core::type::UINT8);
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*output), (std::vector<std::uint8_t> {9}));
+    }
+
+    TEST_CASE("provider_controls_empty_results_and_shared_storage_cannot_change_layout")
+    {
+        struct result_provider
+        {
+            //------------------------------------------------------------------------------
+
+            void compute(const data::image& /*_input*/, data::image& _result, data::image::size_t _size)
+            {
+                _result.resize(_size, core::type::UINT8, data::image::pixel_format_t::gray_scale);
+                if(_result.num_elements() != 0)
+                {
+                    auto access = _result.write_access();
+                    std::fill_n(
+                        static_cast<std::uint8_t*>(access.writable_data()),
+                        _result.num_elements(),
+                        std::uint8_t {42
+                        });
+                }
+            }
+        };
+        result_provider provider;
+        auto input  = std::make_shared<data::image>();
+        auto output = make_compute_test_image(std::vector<std::uint8_t> {9}, {1, 1, 1});
+        image::detail::execute(
+            *input,
+            *output,
+            provider,
+            &result_provider::compute,
+            data::image::size_t {1, 1, 1
+            });
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*output), (std::vector<std::uint8_t> {42}));
+
+        auto alias = std::make_shared<data::image>();
+        alias->shallow_copy(output);
+        CHECK_THROWS(
+            image::detail::execute(
+                *output,
+                *alias,
+                provider,
+                &result_provider::compute,
+                data::image::size_t {2, 1, 1
+                })
+        );
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*output), (std::vector<std::uint8_t> {42}));
+
+        image::detail::execute(
+            *input,
+            *output,
+            provider,
+            &result_provider::compute,
+            data::image::size_t {
+        });
+        CHECK_EQ(output->num_elements(), 0);
+        CHECK_EQ(output->allocated_size_in_bytes(), 0);
+        CHECK_EQ(output->type(), core::type::UINT8);
+    }
+}
 
 TEST_SUITE("sight::compute::image::threshold")
 {

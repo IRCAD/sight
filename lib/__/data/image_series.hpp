@@ -1,6 +1,6 @@
 /************************************************************************
  *
- * Copyright (C) 2009-2025 IRCAD France
+ * Copyright (C) 2009-2026 IRCAD France
  * Copyright (C) 2012-2020 IHU Strasbourg
  *
  * This file is part of Sight.
@@ -118,8 +118,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const image_series& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const image_series& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const image_series& _other) const;
+    SIGHT_DATA_API bool operator!=(const image_series& _other) const;
     /// @}
 
     /// Defines shallow copy

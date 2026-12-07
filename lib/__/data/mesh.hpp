@@ -672,8 +672,8 @@ public:
 
     /// Equality comparison operators
     /// @{
-    SIGHT_DATA_API bool operator==(const mesh& _other) const noexcept;
-    SIGHT_DATA_API bool operator!=(const mesh& _other) const noexcept;
+    SIGHT_DATA_API bool operator==(const mesh& _other) const;
+    SIGHT_DATA_API bool operator!=(const mesh& _other) const;
     /// @}
 
     /// Defines shallow copy

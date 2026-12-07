@@ -36,6 +36,8 @@ public:
 
     [[nodiscard]] SIGHT_COMPUTE_IMAGE_API bool supports_type(core::type _type) const override;
 
+    /// Allocates the result with the source layout and computes it.
+    /// Source and destination must have distinct storage.
     virtual void flip(
         const data::image& _in,
         data::image& _out,

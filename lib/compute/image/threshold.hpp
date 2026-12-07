@@ -38,6 +38,8 @@ public:
     /// Threshold kernels support the same 8-, 16-, and 32-bit integer types as Sight's image filters.
     [[nodiscard]] SIGHT_COMPUTE_IMAGE_API bool supports_type(core::type _type) const override;
 
+    /// Allocates the result with the source layout and computes it.
+    /// Source and destination must have distinct storage.
     virtual void threshold(
         const data::image& _in,
         data::image& _out,

@@ -57,8 +57,8 @@ TEST_SUITE("sight::module::compute::cpu::kernel_registry")
 
         constexpr auto backend = sight::compute::backend_t::cpu;
         const auto threshold   =
-            sight::compute::extension::get_kernel<sight::compute::image::threshold_provider>(backend);
-        const auto flip = sight::compute::extension::get_kernel<sight::compute::image::flip_provider>(backend);
+            sight::compute::extension::kernel::get_kernel<sight::compute::image::threshold_provider>(backend);
+        const auto flip = sight::compute::extension::kernel::get_kernel<sight::compute::image::flip_provider>(backend);
         CHECK(sight::compute::available(backend));
         REQUIRE(threshold != nullptr);
         REQUIRE(flip != nullptr);
@@ -67,7 +67,7 @@ TEST_SUITE("sight::module::compute::cpu::kernel_registry")
             std::static_pointer_cast<sight::compute::operation_provider>(flip)
         );
         CHECK_NE(
-            sight::compute::extension::get_kernel<sight::compute::image::threshold_provider>(backend),
+            sight::compute::extension::kernel::get_kernel<sight::compute::image::threshold_provider>(backend),
             threshold
         );
         CHECK_EQ(
@@ -80,7 +80,7 @@ TEST_SUITE("sight::module::compute::cpu::kernel_registry")
 
         CHECK_FALSE(sight::compute::available(backend));
         CHECK_THROWS_AS(
-            sight::compute::extension::get_kernel<sight::compute::image::threshold_provider>(backend),
+            sight::compute::extension::kernel::get_kernel<sight::compute::image::threshold_provider>(backend),
             std::logic_error
         );
     }

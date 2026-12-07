@@ -27,6 +27,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace sight::compute::extension
 {
@@ -48,9 +49,7 @@ SIGHT_COMPUTE_API void add_factory(std::string _implementation, factory_t _facto
     backend_t _backend
 );
 
-} // namespace kernel
-
-/// Resolve the provider class name and verify the implementation's C++ interface.
+/// Resolves an unguarded provider for internal discovery and tests. Execute operations through dispatch().
 template<class Provider>
 requires std::derived_from<Provider, operation_provider>
 std::shared_ptr<Provider> get_kernel(backend_t _backend = default_backend_for_operation<Provider>())
@@ -66,6 +65,19 @@ std::shared_ptr<Provider> get_kernel(backend_t _backend = default_backend_for_op
     }
 
     return impl;
+}
+
+} // namespace kernel
+
+/// Resolves a provider and protects its runtime until the callback and its local cleanup finish.
+/// Include staging, kernel execution, and result publication in the callback; do not retain borrowed resources.
+/// Throws before entering the callback if resolution fails or the bound runtime has stopped accepting calls.
+template<class Provider, class Function>
+void dispatch(backend_t _backend, Function&& _function)
+{
+    const auto provider    = kernel::get_kernel<Provider>(_backend);
+    const auto runtime_use = provider->acquire_operation_use();
+    std::invoke(std::forward<Function>(_function), *provider);
 }
 
 } // namespace sight::compute::extension

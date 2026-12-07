@@ -52,22 +52,19 @@ static void execute_flip(
     backend_t _backend
 )
 {
-    const auto impl  = extension::get_kernel<flip_provider>(_backend);
-    const auto count = detail::validate_image(_in);
-    if(count != 0 || _in.type() != core::type::NONE)
-    {
-        impl->validate_type(_backend, _in.type());
-    }
-
-    SIGHT_INFO("sight::compute: dispatching flip operation to '" << to_string(_backend) << "' backend.");
-
-    detail::execute(
-        _in,
-        _out,
-        count,
-        [&](const data::image& _source, data::image& _target)
+    extension::dispatch<flip_provider>(
+        _backend,
+        [&](flip_provider& _provider)
         {
-            impl->flip(_source, _target, _flip_axes);
+            const auto count = detail::validate_image(_in);
+            if(count != 0 || _in.type() != core::type::NONE)
+            {
+                _provider.validate_type(_backend, _in.type());
+            }
+
+            SIGHT_INFO("sight::compute: dispatching flip operation to '" << to_string(_backend) << "' backend.");
+
+            detail::execute(_in, _out, _provider, &flip_provider::flip, _flip_axes);
         });
 }
 

@@ -22,6 +22,8 @@
 #pragma once
 
 #include <compute/__/extension/kernel.hpp>
+#include <compute/__/resource_manager.hpp>
+#include <compute/image/flip.hpp>
 #include <compute/image/test/kernels/image.hpp>
 #include <compute/image/threshold.hpp>
 
@@ -39,7 +41,7 @@
 template<typename PixelT>
 inline void check_threshold_pixel_type(sight::compute::backend_t _backend)
 {
-    using namespace sight::compute::image;
+    using sight::compute::image::threshold;
     auto image = make_compute_test_image(std::vector<PixelT> {0, 1, 2}, {3, 1, 1});
     const sight::data::mt::locked_ptr<sight::data::image> lock(image);
     threshold(*lock, 1, std::numeric_limits<PixelT>::max(), true, _backend);
@@ -53,8 +55,42 @@ inline void check_threshold_pixel_type(sight::compute::backend_t _backend)
 
 inline void test_threshold(sight::compute::backend_t _backend)
 {
-    using namespace sight::compute::image;
-    const auto provider = sight::compute::extension::get_kernel<threshold_provider>(_backend);
+    using sight::compute::image::flip;
+    using sight::compute::image::threshold;
+    using sight::compute::image::threshold_provider;
+    if(_backend != sight::compute::backend_t::cpu)
+    {
+        auto& manager = sight::compute::resource_manager::get();
+        manager.drain();
+        manager.reset_statistics();
+        auto image = make_compute_test_image(std::vector<std::uint8_t> {1, 2, 3, 4}, {4, 1, 1});
+        auto alias = std::make_shared<sight::data::image>();
+        alias->shallow_copy(image);
+        {
+            const sight::data::mt::locked_ptr<sight::data::image> lock(image);
+            threshold(*lock, 2, 4, false, _backend);
+        }
+        {
+            const sight::data::mt::locked_ptr<sight::data::image> lock(alias);
+            flip(*lock, {true, false, false}, _backend);
+        }
+        {
+            const sight::data::mt::locked_ptr<sight::data::image> lock(image);
+            threshold(*lock, 2, 3, true, _backend);
+        }
+        CHECK_EQ(manager.statistics().uploads, 1);
+        CHECK_EQ(manager.statistics().downloads, 0);
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*alias), (std::vector<std::uint8_t> {0, 255, 255, 0}));
+        CHECK_EQ(manager.statistics().downloads, 1);
+        const sight::data::mt::locked_ptr<sight::data::image> lock(image);
+        image->begin<std::uint8_t>()[0] = 2;
+        threshold(*lock, 2, 3, false, _backend);
+        CHECK_EQ(manager.statistics().uploads, 2);
+        CHECK_EQ(compute_test_pixels<std::uint8_t>(*alias), (std::vector<std::uint8_t> {2, 0, 0, 0}));
+        CHECK_EQ(manager.statistics().downloads, 2);
+    }
+
+    const auto provider = sight::compute::extension::kernel::get_kernel<threshold_provider>(_backend);
     check_threshold_pixel_type<std::int8_t>(_backend);
     check_threshold_pixel_type<std::uint8_t>(_backend);
     check_threshold_pixel_type<std::int16_t>(_backend);
