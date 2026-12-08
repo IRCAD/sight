@@ -2144,7 +2144,7 @@ void settings::create_enum_slider_widget(
                 value_label->setText(QString::number(_value));
             });
 
-        // Update the labels
+        // Update the labels; new choices reapply the value with the slider signals blocked
         QObject::connect(
             slider,
             &sight::ui::qt::widget::non_linear_slider::range_changed,
@@ -2152,6 +2152,7 @@ void settings::create_enum_slider_widget(
             {
                 min_value_label->setText(QString::number(_min));
                 max_value_label->setText(QString::number(_max));
+                value_label->setText(QString::number(slider->value()));
             });
     }
 }

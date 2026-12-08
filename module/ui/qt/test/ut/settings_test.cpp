@@ -746,6 +746,32 @@ TEST_SUITE("sight::module::ui::qt::settings")
                 return _w->text();
             }) == "135"
             );
+
+            // A value outside the choices, then choices holding it: the label shows it
+            worker->post_task<void>(
+                [&]
+            {
+                value->set_value(200);
+                value->async_emit(sight::data::signals::MODIFIED);
+                choices->set_value("37;70;105;135;160;200");
+                choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(
+                query_widget<QLabel>(
+                    sight::module::ui::qt::ut::name(_service, "nonlin/max_label"),
+                    [](auto* _w)
+            {
+                return _w->text();
+            }) == "200"
+            );
+            CHECK(
+                query_widget<QLabel>(
+                    sight::module::ui::qt::ut::name(_service, "nonlin/value_label"),
+                    [](auto* _w)
+            {
+                return _w->text();
+            }) == "200"
+            );
             worker->post_task<void>([&]{_service->stop().get();}).get();
         });
     }
