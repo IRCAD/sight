@@ -1,0 +1,35 @@
+if(NOT DEFINED VERSION OR VERSION STREQUAL "")
+    message(FATAL_ERROR "Pass the new version with -DVERSION=MAJOR.MINOR.PATCH")
+endif()
+
+if(NOT VERSION MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+    message(FATAL_ERROR "Invalid semantic version '${VERSION}'; expected MAJOR.MINOR.PATCH without leading zeroes")
+endif()
+
+set(SIGHT_CMAKE_LISTS "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt")
+file(READ "${SIGHT_CMAKE_LISTS}" SIGHT_CMAKE_LISTS_CONTENT)
+
+string(REGEX MATCH "(^|\n)[ \t]*project[ \t\r\n]*\\([^)]*\\)" PROJECT_CALL "${SIGHT_CMAKE_LISTS_CONTENT}")
+if(NOT PROJECT_CALL)
+    message(FATAL_ERROR "Could not find a project() call in '${SIGHT_CMAKE_LISTS}'")
+endif()
+
+string(REGEX MATCHALL "[ \t\r\n]VERSION[ \t\r\n]+[0-9]+\\.[0-9]+\\.[0-9]+" VERSION_ARGUMENTS "${PROJECT_CALL}")
+list(LENGTH VERSION_ARGUMENTS VERSION_ARGUMENT_COUNT)
+if(NOT VERSION_ARGUMENT_COUNT EQUAL 1)
+    message(FATAL_ERROR "Expected exactly one VERSION argument in the project() call in '${SIGHT_CMAKE_LISTS}'")
+endif()
+
+string(REGEX REPLACE "([ \t\r\n]VERSION[ \t\r\n]+)[0-9]+\\.[0-9]+\\.[0-9]+" "\\1${VERSION}" UPDATED_PROJECT_CALL
+                     "${PROJECT_CALL}"
+)
+
+string(FIND "${SIGHT_CMAKE_LISTS_CONTENT}" "${PROJECT_CALL}" PROJECT_CALL_POSITION)
+string(LENGTH "${PROJECT_CALL}" PROJECT_CALL_LENGTH)
+math(EXPR PROJECT_CALL_END "${PROJECT_CALL_POSITION} + ${PROJECT_CALL_LENGTH}")
+string(SUBSTRING "${SIGHT_CMAKE_LISTS_CONTENT}" 0 ${PROJECT_CALL_POSITION} SIGHT_CMAKE_LISTS_PREFIX)
+string(SUBSTRING "${SIGHT_CMAKE_LISTS_CONTENT}" ${PROJECT_CALL_END} -1 SIGHT_CMAKE_LISTS_SUFFIX)
+
+file(WRITE "${SIGHT_CMAKE_LISTS}" "${SIGHT_CMAKE_LISTS_PREFIX}${UPDATED_PROJECT_CALL}${SIGHT_CMAKE_LISTS_SUFFIX}")
+
+message(STATUS "Updated Sight project version to ${VERSION}")
