@@ -412,9 +412,21 @@ inline QWindow& check_mouse_target(
 
 //------------------------------------------------------------------------------
 
-/// Checks that a key would reach _target as a user's key would, and returns the window to send it to. Qt sends keys to
-/// the active popup whatever window has the focus, else to the focus widget of the active window
-/// (QWidgetWindow::handleKeyEvent).
+/// Refuses keys while a popup is open: Qt sends them to the active popup whatever has the focus
+/// (QWidgetWindow::handleKeyEvent), and keys are never typed into a popup, which closes whenever its application is
+/// deactivated.
+inline void check_no_popup()
+{
+    if(QWidget* const popup = QApplication::activePopupWidget(); popup != nullptr)
+    {
+        throw input_failure("keyboard target is blocked by popup '" + describe_object(popup) + "'");
+    }
+}
+
+//------------------------------------------------------------------------------
+
+/// Checks that a key would reach _target as a user's key would, the focus widget of the active window, and returns the
+/// window to send it to.
 inline QWindow& check_keyboard_target(QWidget& _target)
 {
     if(!_target.isVisible() || !_target.isEnabled())
@@ -422,31 +434,18 @@ inline QWindow& check_keyboard_target(QWidget& _target)
         throw input_failure("keyboard target '" + describe_object(&_target) + "' is hidden or disabled");
     }
 
+    check_no_popup();
     QWidget* const target_window = _target.window();
     QWindow& window_handle       = check_exposed_window(_target, "keyboard");
-
-    QWidget* receiver = nullptr;
-    if(QWidget* const popup = QApplication::activePopupWidget(); popup != nullptr)
+    if(!window_handle.isActive() || QApplication::activeWindow() != target_window)
     {
-        if(popup != target_window)
-        {
-            throw input_failure("keyboard target is blocked by popup '" + describe_object(popup) + "'");
-        }
-
-        receiver = popup->focusWidget() != nullptr ? popup->focusWidget() : popup;
+        throw input_failure("keyboard target window '" + describe_object(target_window) + "' is not active");
     }
-    else
-    {
-        if(!window_handle.isActive() || QApplication::activeWindow() != target_window)
-        {
-            throw input_failure("keyboard target window '" + describe_object(target_window) + "' is not active");
-        }
 
-        receiver = QApplication::focusWidget();
-        if(receiver == nullptr)
-        {
-            throw input_failure("keyboard target '" + describe_object(&_target) + "' has no focus");
-        }
+    QWidget* const receiver = QApplication::focusWidget();
+    if(receiver == nullptr)
+    {
+        throw input_failure("keyboard target '" + describe_object(&_target) + "' has no focus");
     }
 
     if(receiver != &_target && !_target.isAncestorOf(receiver))
@@ -492,10 +491,10 @@ inline void give_focus(QWidget& _target)
 
     QWindow& window_handle = check_exposed_window(_target, "keyboard");
     check_not_blocked(_target, "keyboard");
+    check_no_popup();
 
     QWidget* const target_window = _target.window();
-    if(QApplication::activePopupWidget() != target_window
-       && (!window_handle.isActive() || QApplication::activeWindow() != target_window))
+    if(!window_handle.isActive() || QApplication::activeWindow() != target_window)
     {
         window_handle.requestActivate();
         throw input_failure(

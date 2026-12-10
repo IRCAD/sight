@@ -42,7 +42,6 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWidget>
-#include <QWidgetAction>
 
 #include <QtTest/qtestmouse.h>
 
@@ -695,6 +694,7 @@ TEST_SUITE("sight::ui::test::window_input")
         menu.addAction("item");
 
         std::string failure;
+        std::string menu_failure;
         run_scenario(
             *this,
             [&]
@@ -716,6 +716,16 @@ TEST_SUITE("sight::ui::test::window_input")
                         failure = error.what();
                     }
 
+                    // Not even into the popup: it closes whenever the application is deactivated.
+                    try
+                    {
+                        inject_key_click(menu, Qt::Key_Down);
+                    }
+                    catch(const std::runtime_error& error)
+                    {
+                        menu_failure = error.what();
+                    }
+
                     menu.close();
                 });
                 dispatcher.wait_returned_until(ticket, deadline);
@@ -723,6 +733,7 @@ TEST_SUITE("sight::ui::test::window_input")
 
         CHECK(failure.find("open_menu") != std::string::npos);
         CHECK(target.text().isEmpty());
+        CHECK(menu_failure.find("blocked by popup 'open_menu'") != std::string::npos);
     }
 
     TEST_CASE_FIXTURE(gui_dispatch_fixture, "names_the_popup_blocking_a_key_of_an_inactive_window")
@@ -779,48 +790,6 @@ TEST_SUITE("sight::ui::test::window_input")
 
         CHECK(failure.find("open_menu") != std::string::npos);
         CHECK(target.text().isEmpty());
-    }
-
-    TEST_CASE_FIXTURE(gui_dispatch_fixture, "routes_a_key_to_an_open_menu")
-    {
-        QWidget window;
-        window.setObjectName("test_window");
-        window.resize(240, 120);
-        window.show();
-
-        QMenu menu(&window);
-        menu.setObjectName("menu_target");
-        QAction* const first_action = menu.addAction("first");
-        menu.addAction("second");
-
-        bool menu_received_key = false;
-        run_scenario(
-            *this,
-            [&]
-            {
-                const auto deadline = operation_deadline();
-                REQUIRE(wait_for_exposure(*this, window, deadline));
-                auto ticket = dispatcher.post_until(
-                    deadline,
-                    [&]
-                {
-                    menu.popup(window.mapToGlobal(QPoint(150, 20)));
-                });
-                dispatcher.wait_returned_until(ticket, deadline);
-
-                REQUIRE(wait_for_exposure(*this, menu, deadline));
-                ticket = dispatcher.post_until(
-                    deadline,
-                    [&]
-                {
-                    inject_key_click(menu, Qt::Key_Down);
-                    menu_received_key = menu.activeAction() == first_action;
-                    menu.close();
-                });
-                dispatcher.wait_returned_until(ticket, deadline);
-            });
-
-        CHECK(menu_received_key);
     }
 
     TEST_CASE_FIXTURE(
@@ -1026,79 +995,6 @@ TEST_SUITE("sight::ui::test::window_input")
             });
 
         CHECK(point_selected);
-    }
-
-    TEST_CASE_FIXTURE(gui_dispatch_fixture, "rejects_a_key_for_an_unfocused_widget_in_a_popup")
-    {
-        QWidget window;
-        window.setObjectName("test_window");
-        window.resize(240, 120);
-        window.show();
-
-        QMenu menu(&window);
-        menu.setObjectName("menu_target");
-
-        auto* const focused_widget = new key_recorder;
-        focused_widget->setObjectName("focused_popup_widget");
-        auto* const focused_action = new QWidgetAction(&menu);
-        focused_action->setDefaultWidget(focused_widget);
-        menu.addAction(focused_action);
-
-        auto* const target = new key_recorder;
-        target->setObjectName("unfocused_popup_widget");
-        auto* const target_action = new QWidgetAction(&menu);
-        target_action->setDefaultWidget(target);
-        menu.addAction(target_action);
-
-        bool popup_widget_got_focus = false;
-        std::string failure;
-        run_scenario(
-            *this,
-            [&]
-            {
-                const auto deadline = operation_deadline();
-                REQUIRE(wait_for_exposure(*this, window, deadline));
-                auto ticket = dispatcher.post_until(deadline, [&]{menu.popup(window.mapToGlobal(QPoint(150, 20)));});
-                dispatcher.wait_returned_until(ticket, deadline);
-
-                // Windows fades a menu in, and clicks go through it until then: wait for the menu to be what lies
-                // under the widget, as a user does.
-                REQUIRE(wait_for_exposure(*this, menu, deadline));
-                REQUIRE(
-                    wait_for(
-                        *this,
-                        deadline,
-                        [&]
-                {
-                    return QApplication::topLevelAt(focused_widget->mapToGlobal(focused_widget->rect().center()))
-                           == &menu;
-                })
-                );
-                ticket = dispatcher.post_until(
-                    deadline,
-                    [&]
-                {
-                    inject_mouse_click(*focused_widget, focused_widget->rect().center());
-                    popup_widget_got_focus = QApplication::focusWidget() == focused_widget;
-                    try
-                    {
-                        inject_key_click(*target, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
-                    }
-                    catch(const std::runtime_error& error)
-                    {
-                        failure = error.what();
-                    }
-
-                    menu.close();
-                });
-                dispatcher.wait_returned_until(ticket, deadline);
-            });
-
-        CHECK(popup_widget_got_focus);
-        CHECK(failure.find("does not have focus") != std::string::npos);
-        CHECK(focused_widget->m_key_presses == 0);
-        CHECK(target->m_key_presses == 0);
-        CHECK(target->text().isEmpty());
     }
 
     TEST_CASE_FIXTURE(gui_dispatch_fixture, "rejects_a_key_when_focus_is_elsewhere")
