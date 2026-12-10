@@ -89,13 +89,19 @@ from the current workspace and require confirmation before remote creation.
 
 ## Before pushing
 
-- Build and test on Windows and on Linux with gcc and clang: MSVC accepts code
-  they refuse with `-Werror`.
+These are the checks an AI agent runs by default, not a gate: developers can
+always commit and push, and an agent pushes when asked to, saying which checks
+did not run.
+
+- Build and test on the platforms at hand: Windows with MSVC, Linux with gcc
+  and clang. MSVC accepts code they refuse with `-Werror`, and the reverse.
+  A Linux machine often has no Windows one at hand, and the reverse: the merge
+  request pipeline covers the other platform.
 - Lint with sheldon in commit mode, and its clang-tidy hook with the build
   directory on the whole branch as `sheldon <merge base> HEAD` (`A..B` drops
   files), with the tool versions of CI.
-- Push only once these checks passed, then read every job of the merge request
-  pipeline.
+- Once pushed, read the jobs of the merge request pipeline, those of the
+  platforms not checked locally first.
 
 ## Useful documentation
 
