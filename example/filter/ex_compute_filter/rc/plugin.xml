@@ -1,5 +1,5 @@
 <plugin id="ex_compute_filter">
-    <requirement id="sight::module::compute::selector" />
+    <requirement id="sight::module::compute" />
     <requirement id="sight::module::data" />
     <requirement id="sight::module::service" />
     <requirement id="sight::module::ui::qt" />
@@ -14,7 +14,7 @@
             <!-- This is the output image for the filtering. -->
             <object uid="image2" type="sight::data::image" />
             <object uid="image_working" type="sight::data::image" />
-            <object uid="compute_backend" type="sight::data::string" preference="true" />
+            <object uid="compute_backend" type="sight::data::string" preference="true" value="cpu" />
             <object uid="compute_backend_range" type="sight::data::string" />
 
             <!-- ******************************* UI declaration *********************************** -->
@@ -88,7 +88,7 @@
                     </layout>
                 </gui>
                 <registry>
-                    <view sid="backend_settings_srv" />
+                    <view sid="backend_settings_view" />
                     <view sid="image1_srv" />
                     <view sid="image2_srv" />
                 </registry>
@@ -102,19 +102,11 @@
             <!-- Action to quit the application -->
             <service uid="quit_act" type="sight::module::ui::quit" />
 
-            <service uid="threshold_act" type="sight::module::ui::action">
-                <state enabled="false" />
-            </service>
-            <service uid="flip_act" type="sight::module::ui::action">
-                <state enabled="false" />
-            </service>
+            <service uid="threshold_act" type="sight::module::ui::action" />
+            <service uid="flip_act" type="sight::module::ui::action" />
             <service uid="reset_act" type="sight::module::ui::action" />
 
             <!-- ******************************* Services ***************************************** -->
-
-            <service uid="backend_choice_dialog_srv" type="sight::module::compute::selector::choice_dialog">
-                <data range="${compute_backend_range}" />
-            </service>
 
             <service uid="backend_notifier_srv" type="sight::module::ui::qt::notifier">
                 <parent uid="container_view" />
@@ -123,13 +115,32 @@
                 </channels>
             </service>
 
-            <service uid="backend_selector_srv" type="sight::module::compute::selector::selector">
+            <service uid="backend_selector_srv" type="sight::module::compute::selector">
                 <data selection="${compute_backend}" range="${compute_backend_range}" />
+            </service>
+
+            <service uid="backend_settings_view" type="sight::module::ui::view">
+                <gui>
+                    <layout type="sight::ui::layout::line">
+                        <orientation value="vertical" />
+                        <view proportion="1" />
+                        <view proportion="1" />
+                    </layout>
+                </gui>
+                <registry>
+                    <view sid="backend_settings_srv" />
+                    <view sid="backend_restart_text_srv" />
+                </registry>
             </service>
 
             <service uid="backend_settings_srv" type="sight::module::ui::qt::settings">
                 <config scrollable="false" />
                 <item data="${compute_backend}" values="${compute_backend_range}" name="Compute backend" widget="combobox" reset="false" />
+            </service>
+
+            <service uid="backend_restart_text_srv" type="sight::module::ui::qt::text_status">
+                <label>A change requires a restart of the application</label>
+                <size>12</size>
             </service>
 
             <!-- Reader of the input image -->
@@ -208,29 +219,8 @@
             </connect>
 
             <connect>
-                <signal>backend_selector_srv/selection_requested</signal>
-                <slot>backend_choice_dialog_srv/show</slot>
-            </connect>
-
-            <connect>
-                <signal>backend_choice_dialog_srv/selected</signal>
-                <slot>backend_selector_srv/try_selection</slot>
-            </connect>
-
-            <connect>
-                <signal>backend_choice_dialog_srv/canceled</signal>
-                <slot>backend_selector_srv/request_selection</slot>
-            </connect>
-
-            <connect>
                 <signal>backend_selector_srv/notification_created</signal>
                 <slot>backend_notifier_srv/add_notification</slot>
-            </connect>
-
-            <connect>
-                <signal>backend_selector_srv/ready</signal>
-                <slot>threshold_act/enable</slot>
-                <slot>flip_act/enable</slot>
             </connect>
         </config>
     </extension>

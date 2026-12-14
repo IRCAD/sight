@@ -4,7 +4,7 @@ add_dependencies(
     ex_compute_filter
     data
     module_app
-    module_compute_selector
+    module_compute
     module_data
     module_filter_image # Provides services to manipulates images, here to perform thresholding
     module_io_vtk

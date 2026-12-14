@@ -83,9 +83,6 @@ SIGHT_COMPUTE_API backend_t default_backend();
 /// Selects the backend used by operations that do not specify one explicitly.
 SIGHT_COMPUTE_API void set_selected_backend(backend_t _backend);
 
-/// Requires an explicit selection instead of automatic dispatch.
-SIGHT_COMPUTE_API void set_backend_selection_required(bool _required);
-
 /// Clears the explicit selection and restores automatic dispatch.
 SIGHT_COMPUTE_API void clear_selected_backend();
 

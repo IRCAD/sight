@@ -13,4 +13,4 @@ If a probe fails, the selector leaves the backend module unloaded and can reques
 module directly also checks hardware, but does not get this pre-load check.
 
 The CUDA probe is built with its backend module. HIP and SYCL probes are built by their vendor-compiler child
-projects. See [backend selection](../selector/README.md) and [backend build](../cmake/README.md).
+projects. See [backend selection](../__/README.md) and [backend build](../cmake/README.md).

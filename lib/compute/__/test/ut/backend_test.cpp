@@ -690,40 +690,8 @@ TEST_SUITE("sight::compute::default_backend_for_operation")
         CHECK_EQ(default_backend_for_operation<ut::stub_custom_operation>(), backend_t::cuda);
         clear_selected_backend();
     }
-
-    TEST_CASE_FIXTURE(
-        sight::compute::ut::registry_fixture,
-        "required_selection_blocks_automatic_dispatch_even_with_a_provider"
-    )
-    {
-        const ut::scoped_custom_operation cpu(backend_t::cpu, std::make_shared<ut::stub_custom_operation>());
-        const ut::scoped_backend_runtime cpu_runtime(backend_t::cpu);
-        set_backend_selection_required(true);
-
-        CHECK_THROWS_AS(default_backend_for_operation<ut::stub_custom_operation>(), std::logic_error);
-        set_selected_backend(backend_t::cpu);
-        CHECK_EQ(default_backend_for_operation<ut::stub_custom_operation>(), backend_t::cpu);
-        clear_selected_backend();
-        set_backend_selection_required(false);
-    }
 }
 
 } // namespace sight::compute
-
-// ===========================================================================
-// default_backend
-// ===========================================================================
-
-TEST_SUITE("sight::compute::default_backend")
-{
-    TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "required_selection_disables_automatic_dispatch")
-    {
-        sight::compute::clear_selected_backend();
-        sight::compute::set_backend_selection_required(true);
-        CHECK_THROWS_AS(sight::compute::default_backend(), std::logic_error);
-        sight::compute::set_backend_selection_required(false);
-        CHECK_EQ(sight::compute::default_backend(), sight::compute::backend_t::cpu);
-    }
-}
 
 // ===========================================================================

@@ -21,10 +21,10 @@
 
 #include "plugin.hpp"
 
-namespace sight::module::compute::selector
+namespace sight::module::compute
 {
 
-SIGHT_REGISTER_PLUGIN("sight::module::compute::selector::plugin");
+SIGHT_REGISTER_PLUGIN("sight::module::compute::plugin");
 
 //------------------------------------------------------------------------------
 
@@ -38,4 +38,4 @@ void plugin::stop() noexcept
 {
 }
 
-} // namespace sight::module::compute::selector
+} // namespace sight::module::compute

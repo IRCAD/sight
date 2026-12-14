@@ -6,14 +6,15 @@ SYCL are optional.
 
 Automatic dispatch prefers an active GPU backend, then Threads, then the CPU reference backend. A `cpu` selection
 uses Threads when it is active and implements the requested operation. Applications can select a backend at startup
-with the optional [`selector` service](./selector/README.md). GPU device checks are described in
+with the optional [`selector` service](./__/README.md). GPU device checks are described in
 [GPU probes](./probe/README.md).
 
 ## Operation registration
 
 The operation inventory in `lib/compute/` drives generated backend registrations, plugin manifests, and test
 wrappers. CMake writes these files into the build tree. Sight stages each module's generated `plugin.xml` for runtime
-discovery. The compute module declares logical operations; backend modules declare their implementations.
+discovery. The CPU backend declares the shared operation extension point and its implementations; other backend modules
+declare their implementations.
 
 See [adding compute operations](../../lib/compute/README.md) for the in-tree and external-project workflows.
 

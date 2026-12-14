@@ -20,19 +20,17 @@
  ***********************************************************************/
 #pragma once
 
-#include "sight/module/compute/selector/config.hpp"
-
 #include <core/runtime/plugin.hpp>
 
-namespace sight::module::compute::selector
+namespace sight::module::compute
 {
 
 struct plugin final : public core::runtime::plugin
 {
     ~plugin() noexcept final = default;
 
-    SIGHT_MODULE_COMPUTE_SELECTOR_API void start() final;
-    SIGHT_MODULE_COMPUTE_SELECTOR_API void stop() noexcept final;
+    void start() final;
+    void stop() noexcept final;
 };
 
-} // namespace sight::module::compute::selector
+} // namespace sight::module::compute

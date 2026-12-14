@@ -60,7 +60,6 @@ struct backend_registry
     std::size_t active_kokkos_runtime_users {0};
     bool kokkos_runtime_accepting_users {false};
     bool kokkos_runtime_shutdown_started {false};
-    bool backend_selection_required {false};
 };
 
 SIGHT_COMPUTE_API backend_registry& get_backend_registry();

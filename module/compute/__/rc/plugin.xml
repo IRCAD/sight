@@ -1,0 +1,10 @@
+<plugin id="sight::module::compute" library="true">
+    <requirement id="sight::module::compute::cpu" />
+    <extension implements="sight::service::extension::factory">
+        <type>sight::service::controller</type>
+        <service>sight::module::compute::selector</service>
+        <object key="data.selection">sight::data::string</object>
+        <object key="data.range">sight::data::string</object>
+        <desc>Publishes and selects the compute backend for this application.</desc>
+    </extension>
+</plugin>

@@ -243,15 +243,6 @@ void set_selected_backend(backend_t _backend)
 
 //------------------------------------------------------------------------------
 
-void set_backend_selection_required(bool _required)
-{
-    auto& reg = detail::get_backend_registry();
-    std::scoped_lock lock(reg.mutex);
-    reg.backend_selection_required = _required;
-}
-
-//------------------------------------------------------------------------------
-
 void clear_selected_backend()
 {
     auto& reg = detail::get_backend_registry();
@@ -300,11 +291,6 @@ static backend_t select_backend(std::string_view _operation)
                   "The selected compute backend '" + std::string(to_string(*reg.selected_backend))
                   + "' has no active kernel for operation '" + std::string(_operation) + "'"
         );
-    }
-
-    if(reg.backend_selection_required)
-    {
-        throw std::logic_error("An explicit compute backend selection is required");
     }
 
     for(const auto candidate : {backend_t::cuda, backend_t::sycl, backend_t::hip, backend_t::threads, backend_t::cpu})

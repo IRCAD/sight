@@ -107,7 +107,6 @@ if(SIGHT_COMPUTE_ENABLE_THREADS
 endif()
 
 add_subdirectory(__)
-add_subdirectory(selector)
 
 # Keep clangd's database synchronized with the current parent and external backend builds.
 if(CMAKE_EXPORT_COMPILE_COMMANDS)

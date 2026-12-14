@@ -211,8 +211,11 @@ sight_compute_generate_builtin_backend_plugin(
 )
 ```
 
-`OUTPUT` selects the manifest path. Pass `NO_EXTENSION_POINT` to `sight_compute_generate_operation_plugin()`:
-Sight already declares the shared extension point.
+The built-in CPU manifest declares the shared operation extension point with
+`sight_compute_generate_builtin_backend_plugin(cpu OPERATION_EXTENSION_POINT)`, alongside its CPU implementations.
+This keeps the extension point with the backend that declares those operations. Consumer modules can still generate
+their operation inventory with `sight_compute_generate_operation_plugin()` and pass `NO_EXTENSION_POINT` because Sight
+already owns the shared extension point.
 
 For tests, `sight_compute_add_registered_kernel_tests()` accepts `MODULE_PREFIX`, `OUTPUT_SOURCES` and `RESTART_MODULE`.
 With `OUTPUT_SOURCES`, append the optional `<output>_CTEST_PROPERTIES` file to the test target's `TEST_INCLUDE_FILES`
