@@ -23,6 +23,7 @@
 
 #include <compute/__/backend/runtime.hpp>
 #include <compute/__/resource_manager.hpp>
+#include <core/thread/worker.hpp>
 
 #include <functional>
 #include <optional>
@@ -60,14 +61,17 @@ public:
 
     void start()
     {
+        core::thread::worker::sptr worker;
         bool initialized                = false;
         bool device_runtime_registered  = false;
         bool threads_runtime_registered = false;
         try
         {
             sight::compute::acquire_kokkos_runtime(m_provider);
-            m_initialize();
+            worker = core::thread::worker::make();
+            worker->post_task<void>(m_initialize).get();
             initialized = true;
+            sight::compute::detail::set_kokkos_worker(worker);
 
             if(m_device_backend.has_value())
             {
@@ -78,6 +82,7 @@ public:
             sight::compute::register_backend_runtime(sight::compute::backend_t::threads);
             threads_runtime_registered = true;
             sight::compute::activate_kokkos_runtime(m_provider);
+            m_worker  = std::move(worker);
             m_running = true;
         }
         catch(...)
@@ -94,7 +99,13 @@ public:
 
             if(initialized)
             {
-                m_finalize();
+                worker->post_task<void>(m_finalize).get();
+                sight::compute::detail::set_kokkos_worker(nullptr);
+            }
+
+            if(worker)
+            {
+                worker->stop();
             }
 
             throw;
@@ -122,13 +133,20 @@ public:
         sight::compute::wait_for_kokkos_runtime_users(m_provider);
         try
         {
-            sight::compute::resource_manager::get().drain();
+            m_worker->post_task<void>(
+                [this]
+                {
+                    sight::compute::resource_manager::get().drain();
+                    m_finalize();
+                }).get();
         }
         catch(const std::exception& error)
         {
             SIGHT_FATAL("Cannot safely stop compute runtime: " << error.what());
         }
-        m_finalize();
+        sight::compute::detail::set_kokkos_worker(nullptr);
+        m_worker->stop();
+        m_worker.reset();
         m_running = false;
     }
 
@@ -138,6 +156,7 @@ private:
     kokkos_action m_initialize;
     kokkos_action m_finalize;
     std::optional<sight::compute::backend_t> m_device_backend;
+    core::thread::worker::sptr m_worker;
     bool m_running {false};
 };
 

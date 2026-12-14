@@ -24,12 +24,28 @@
 #include "compute/__/backend/detail/registry.hpp"
 #include "compute/__/backend/operation_provider.hpp"
 
+#include <core/thread/worker.hpp>
+
 #include <mutex>
 #include <stdexcept>
 #include <utility>
 
 namespace sight::compute
 {
+
+namespace detail
+{
+
+//------------------------------------------------------------------------------
+
+void set_kokkos_worker(const std::shared_ptr<core::thread::worker>& _worker)
+{
+    auto& runtime = get_backend_registry();
+    const std::scoped_lock lock(runtime.mutex);
+    runtime.kokkos_worker = _worker;
+}
+
+} // namespace detail
 
 //------------------------------------------------------------------------------
 
@@ -40,9 +56,28 @@ void operation_provider::bind_kokkos_runtime(std::optional<kokkos_provider_t> _r
 
 //------------------------------------------------------------------------------
 
-kokkos_runtime_use operation_provider::acquire_operation_use() const
+void operation_provider::invoke(const std::function<void()>& _operation) const
 {
-    return m_kokkos_runtime ? acquire_kokkos_runtime_use(*m_kokkos_runtime) : kokkos_runtime_use {};
+    if(!m_kokkos_runtime.has_value())
+    {
+        _operation();
+        return;
+    }
+
+    const auto runtime_use = acquire_kokkos_runtime_use(*m_kokkos_runtime);
+    auto& registry         = detail::get_backend_registry();
+    std::shared_ptr<core::thread::worker> worker;
+    {
+        const std::scoped_lock lock(registry.mutex);
+        worker = registry.kokkos_worker.lock();
+    }
+
+    if(!worker)
+    {
+        throw std::logic_error("The Kokkos runtime has no owner worker");
+    }
+
+    worker->post_task<void>(_operation).get();
 }
 
 //------------------------------------------------------------------------------

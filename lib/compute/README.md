@@ -104,8 +104,10 @@ Provider rules:
 - Fence kernel work before publishing or releasing borrowed memory.
 - Use Sight's runtime; do not initialize or finalize Kokkos or acquire a second runtime lease.
 
-Dispatch keeps the runtime alive until its callback and cleanup finish. It does not wait for GPU work on the
-provider's behalf. Raw provider lookup in `extension::kernel` is for discovery and tests, not operation execution.
+Dispatch runs Kokkos callbacks synchronously on the thread that initialized the runtime and keeps it alive until
+the callback and its cleanup finish. CPU reference callbacks run on the calling thread. Acquire buffer access
+inside the callback and fence GPU work there before publishing results or returning.
+Raw provider lookup in `extension::kernel` is for discovery and tests.
 
 ### Registration
 

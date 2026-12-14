@@ -21,7 +21,7 @@
 
 #pragma once
 
-#include <compute/__/backend/operation_provider.hpp>
+#include <compute/__/backend/runtime.hpp>
 #include <compute/__/extension/kernel.hpp>
 
 #include <core/runtime/module.hpp>
@@ -32,7 +32,6 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace sight::compute::detail
@@ -56,6 +55,7 @@ struct backend_registry
     std::set<backend_t> active_backends;
     std::optional<backend_t> selected_backend;
     std::optional<kokkos_provider_t> kokkos_runtime_owner;
+    std::weak_ptr<core::thread::worker> kokkos_worker;
     std::condition_variable kokkos_runtime_users_idle;
     std::size_t active_kokkos_runtime_users {0};
     bool kokkos_runtime_accepting_users {false};

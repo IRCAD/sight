@@ -60,40 +60,50 @@ TEST_SUITE("sight::module::compute::cpu_parallel")
             std::uint8_t,
             sight::compute::detail::buffer_access::inout
         >;
+        sight::compute::extension::dispatch<sight::compute::image::threshold_provider>(
+            sight::compute::backend_t::threads,
+            [&](auto&)
         {
-            auto access = image->write_access();
-            inout_buffer buffer(image->get_buffer_object(), access, 4, "failed_inout");
-            CHECK_THROWS_AS(
-                sight::compute::detail::with_host_device_buffers(
-                    Kokkos::Threads {},
-                    [](const Kokkos::Threads&, std::uint8_t* _data)
             {
-                _data[0] = 99;
-                throw std::runtime_error("injected kernel failure");
-            },
-                    buffer
-                ),
-                std::runtime_error
-            );
-        }
+                auto access = image->write_access();
+                inout_buffer buffer(image->get_buffer_object(), access, 4, "failed_inout");
+                CHECK_THROWS_AS(
+                    sight::compute::detail::with_host_device_buffers(
+                        Kokkos::Threads {},
+                        [](const Kokkos::Threads&, std::uint8_t* _data)
+                {
+                    _data[0] = 99;
+                    throw std::runtime_error("injected kernel failure");
+                },
+                        buffer
+                    ),
+                    std::runtime_error
+                );
+            }
+        });
         CHECK_EQ(manager.statistics().uploads, 1);
         CHECK_EQ(manager.statistics().downloads, 0);
         CHECK_EQ(compute_test_pixels<std::uint8_t>(*image), (std::vector<std::uint8_t> {0, 2, 3, 0}));
+        sight::compute::extension::dispatch<sight::compute::image::threshold_provider>(
+            sight::compute::backend_t::threads,
+            [&](auto&)
         {
-            auto access = image->write_access();
-            inout_buffer buffer(image->get_buffer_object(), access, 4, "successful_inout");
-            sight::compute::detail::with_host_device_buffers(
-                Kokkos::Threads {},
-                [](const Kokkos::Threads&, std::uint8_t* _data)
             {
-                for(std::size_t i = 0 ; i < 4 ; ++i)
+                auto access = image->write_access();
+                inout_buffer buffer(image->get_buffer_object(), access, 4, "successful_inout");
+                sight::compute::detail::with_host_device_buffers(
+                    Kokkos::Threads {},
+                    [](const Kokkos::Threads&, std::uint8_t* _data)
                 {
-                    ++_data[i];
-                }
-            },
-                buffer
-            );
-        }
+                    for(std::size_t i = 0 ; i < 4 ; ++i)
+                    {
+                        ++_data[i];
+                    }
+                },
+                    buffer
+                );
+            }
+        });
         CHECK_EQ(manager.statistics().uploads, 1);
         CHECK_EQ(manager.statistics().downloads, 1);
         CHECK_EQ(compute_test_pixels<std::uint8_t>(*image), (std::vector<std::uint8_t> {1, 3, 4, 1}));
@@ -171,49 +181,68 @@ TEST_SUITE("sight::module::compute::cpu_parallel")
         using sight::compute::detail::buffer_access;
         using sight::compute::detail::host_device_buffer;
         using sight::compute::detail::with_host_device_buffers;
+        sight::compute::extension::dispatch<sight::compute::image::threshold_provider>(
+            sight::compute::backend_t::threads,
+            [&](auto&)
         {
-            auto first_access  = first->read_access();
-            auto second_access = second->read_access();
-            auto output_access = output->write_access();
-            host_device_buffer<Kokkos::Threads, std::uint8_t, buffer_access::input> first_buffer(
-                first->get_buffer_object(),
-                first_access,
-                first->num_elements(),
-                "first_image"
-            );
-            host_device_buffer<Kokkos::Threads, std::uint16_t, buffer_access::input> second_buffer(
-                second->get_buffer_object(),
-                second_access,
-                second->num_elements(),
-                "second_image"
-            );
-            host_device_buffer<Kokkos::Threads, std::uint32_t, buffer_access::output> output_buffer(
-                output->get_buffer_object(),
-                output_access,
-                output->num_elements(),
-                "output_image"
-            );
-
-            with_host_device_buffers(
-                Kokkos::Threads {},
-                [](const Kokkos::Threads& _exec, const std::uint8_t* _first, const std::uint16_t* _second,
-                   std::uint32_t* _output)
             {
-                Kokkos::parallel_for(
-                    "sight_compute_test_multiple_images",
-                    Kokkos::RangePolicy<Kokkos::Threads>(_exec, 0, 4),
-                    KOKKOS_LAMBDA(const std::size_t _i)
-                {
-                    _output[_i] = static_cast<std::uint32_t>(_first[_i]) + _second[_i];
-                });
-            },
-                first_buffer,
-                second_buffer,
-                output_buffer
-            );
-        }
+                auto first_access  = first->read_access();
+                auto second_access = second->read_access();
+                auto output_access = output->write_access();
+                host_device_buffer<Kokkos::Threads, std::uint8_t, buffer_access::input> first_buffer(
+                    first->get_buffer_object(),
+                    first_access,
+                    first->num_elements(),
+                    "first_image"
+                );
+                host_device_buffer<Kokkos::Threads, std::uint16_t, buffer_access::input> second_buffer(
+                    second->get_buffer_object(),
+                    second_access,
+                    second->num_elements(),
+                    "second_image"
+                );
+                host_device_buffer<Kokkos::Threads, std::uint32_t, buffer_access::output> output_buffer(
+                    output->get_buffer_object(),
+                    output_access,
+                    output->num_elements(),
+                    "output_image"
+                );
 
+                with_host_device_buffers(
+                    Kokkos::Threads {},
+                    [](const Kokkos::Threads& _exec, const std::uint8_t* _first, const std::uint16_t* _second,
+                       std::uint32_t* _output)
+                {
+                    Kokkos::parallel_for(
+                        "sight_compute_test_multiple_images",
+                        Kokkos::RangePolicy<Kokkos::Threads>(_exec, 0, 4),
+                        KOKKOS_LAMBDA(const std::size_t _i)
+                    {
+                        _output[_i] = static_cast<std::uint32_t>(_first[_i]) + _second[_i];
+                    });
+                },
+                    first_buffer,
+                    second_buffer,
+                    output_buffer
+                );
+            }
+        });
         CHECK_EQ(compute_test_pixels<std::uint32_t>(*output), (std::vector<std::uint32_t> {11, 22, 33, 44}));
+    }
+
+    TEST_CASE("threads_operation_from_a_service_worker")
+    {
+        sight::core::runtime::load_module("sight::module::compute::cpu_parallel");
+        auto image  = make_compute_test_image(std::vector<std::uint8_t> {1, 2, 3, 4}, {4, 1, 1});
+        auto result = std::async(
+            std::launch::async,
+            [&]
+        {
+            const sight::data::mt::locked_ptr<sight::data::image> lock(image);
+            sight::compute::image::threshold(*lock, 2, 3, false, sight::compute::backend_t::threads);
+            return compute_test_pixels<std::uint8_t>(*lock);
+        });
+        CHECK_EQ(result.get(), (std::vector<std::uint8_t> {0, 2, 3, 0}));
     }
 
     TEST_CASE("runtime_shutdown_waits_for_active_kernel_users")

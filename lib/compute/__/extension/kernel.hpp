@@ -25,6 +25,7 @@
 
 #include <concepts>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -69,15 +70,16 @@ std::shared_ptr<Provider> get_kernel(backend_t _backend = default_backend_for_op
 
 } // namespace kernel
 
-/// Resolves a provider and protects its runtime until the callback and its local cleanup finish.
-/// Include staging, kernel execution, and result publication in the callback; do not retain borrowed resources.
-/// Throws before entering the callback if resolution fails or the bound runtime has stopped accepting calls.
+/// Resolves a provider and invokes the callback synchronously.
+/// Kokkos callbacks run on the runtime's owner thread and keep the runtime alive until local cleanup finishes.
+/// CPU reference callbacks run on the calling thread.
+/// Acquire buffer access inside the callback and include staging, kernel execution, and result publication in it.
+/// Throws before entering the callback if resolution fails or the bound runtime is unavailable.
 template<class Provider, class Function>
 void dispatch(backend_t _backend, Function&& _function)
 {
-    const auto provider    = kernel::get_kernel<Provider>(_backend);
-    const auto runtime_use = provider->acquire_operation_use();
-    std::invoke(std::forward<Function>(_function), *provider);
+    const auto provider = kernel::get_kernel<Provider>(_backend);
+    provider->operation_provider::invoke([&]{std::invoke(std::forward<Function>(_function), *provider);});
 }
 
 } // namespace sight::compute::extension

@@ -27,6 +27,7 @@
 #include <compute/__/extension/kernel.hpp>
 
 #include <core/macros.hpp>
+#include <core/thread/worker.hpp>
 
 #include <doctest/doctest.h>
 
@@ -279,10 +280,14 @@ class scoped_custom_operation
 {
 public:
 
-    scoped_custom_operation(backend_t _backend, std::shared_ptr<stub_custom_operation> _provider) :
+    scoped_custom_operation(
+        backend_t _backend,
+        std::shared_ptr<stub_custom_operation> _provider,
+        std::optional<kokkos_provider_t> _runtime = std::nullopt
+    ) :
         m_backend(_backend)
     {
-        declare_test_kernel(m_backend, stub_custom_operation::classname(), std::move(_provider));
+        declare_test_kernel(m_backend, stub_custom_operation::classname(), std::move(_provider), _runtime);
     }
 
     scoped_custom_operation(const scoped_custom_operation&)            = delete;
@@ -296,6 +301,36 @@ public:
 private:
 
     backend_t m_backend;
+};
+
+class scoped_kokkos_worker
+{
+public:
+
+    scoped_kokkos_worker()
+    {
+        detail::set_kokkos_worker(m_worker);
+    }
+
+    scoped_kokkos_worker(const scoped_kokkos_worker&)            = delete;
+    scoped_kokkos_worker& operator=(const scoped_kokkos_worker&) = delete;
+
+    ~scoped_kokkos_worker()
+    {
+        detail::set_kokkos_worker(nullptr);
+        m_worker->stop();
+    }
+
+    //------------------------------------------------------------------------------
+
+    [[nodiscard]] auto thread_id() const
+    {
+        return m_worker->get_thread_id();
+    }
+
+private:
+
+    const core::thread::worker::sptr m_worker = core::thread::worker::make();
 };
 
 } // namespace
@@ -388,6 +423,52 @@ TEST_SUITE("sight::compute::registry")
         CHECK_EQ(sight::compute::kokkos_runtime_owner(), sight::compute::kokkos_provider_t::cuda);
     }
 
+    TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "kokkos_gpu_operations_run_on_owner_thread")
+    {
+        using sight::compute::backend_t;
+        using sight::compute::extension::dispatch;
+        using sight::compute::ut::stub_custom_operation;
+        constexpr auto runtime = sight::compute::kokkos_provider_t::cuda;
+        const sight::compute::ut::scoped_custom_operation cuda(
+            backend_t::cuda,
+            std::make_shared<stub_custom_operation>(),
+            runtime
+        );
+        const sight::compute::ut::scoped_custom_operation cpu(
+            backend_t::cpu,
+            std::make_shared<stub_custom_operation>()
+        );
+        const sight::compute::ut::scoped_backend_runtime cuda_backend(backend_t::cuda);
+        const sight::compute::ut::scoped_backend_runtime cpu_backend(backend_t::cpu);
+        const sight::compute::ut::scoped_kokkos_worker worker;
+        sight::compute::acquire_kokkos_runtime(runtime);
+        sight::compute::activate_kokkos_runtime(runtime);
+
+        using sight::core::thread::get_current_thread_id;
+        const auto caller  = get_current_thread_id();
+        auto cuda_thread   = caller;
+        auto nested_thread = caller;
+        dispatch<stub_custom_operation>(
+            backend_t::cuda,
+            [&](stub_custom_operation&)
+        {
+            cuda_thread = get_current_thread_id();
+            dispatch<stub_custom_operation>(
+                backend_t::cuda,
+                [&](stub_custom_operation&){nested_thread = get_current_thread_id();});
+        });
+        CHECK_EQ(cuda_thread, worker.thread_id());
+        CHECK_EQ(nested_thread, worker.thread_id());
+
+        auto cpu_thread = worker.thread_id();
+        dispatch<stub_custom_operation>(
+            backend_t::cpu,
+            [&](stub_custom_operation&){cpu_thread = get_current_thread_id();});
+        CHECK_EQ(cpu_thread, caller);
+        sight::compute::close_kokkos_runtime(runtime);
+        sight::compute::wait_for_kokkos_runtime_users(runtime);
+    }
+
     TEST_CASE_FIXTURE(sight::compute::ut::registry_fixture, "custom_kokkos_operation_releases_use_after_exception")
     {
         using sight::compute::backend_t;
@@ -407,6 +488,8 @@ TEST_SUITE("sight::compute::registry")
 
         sight::compute::acquire_kokkos_runtime(runtime);
         sight::compute::activate_kokkos_runtime(runtime);
+        CHECK_THROWS_AS(dispatch<guarded_custom_operation>(backend_t::threads, execute), std::logic_error);
+        const sight::compute::ut::scoped_kokkos_worker worker;
         CHECK_NOTHROW(dispatch<guarded_custom_operation>(backend_t::threads, execute));
         std::size_t users_during_cleanup = 0;
         CHECK_THROWS_AS(
@@ -462,6 +545,7 @@ TEST_SUITE("sight::compute::registry")
         );
         const sight::compute::ut::scoped_backend_runtime backend(backend_t::threads);
 
+        const sight::compute::ut::scoped_kokkos_worker worker;
         sight::compute::acquire_kokkos_runtime(runtime);
         sight::compute::activate_kokkos_runtime(runtime);
         auto operation = std::async(

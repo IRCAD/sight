@@ -54,6 +54,19 @@ namespace sight::compute::ut
 namespace
 {
 
+struct runtime_fixture
+{
+    runtime_fixture()
+    {
+        core::runtime::init();
+    }
+
+    ~runtime_fixture()
+    {
+        core::runtime::shutdown();
+    }
+};
+
 struct filter_fixture final : utest::service_fixture
 {
     explicit filter_fixture(const std::string& _implementation) :
@@ -68,7 +81,6 @@ struct filter_fixture final : utest::service_fixture
 
 static std::optional<backend_t> available_gpu()
 {
-    core::runtime::init();
     REQUIRE(core::runtime::load_module("sight::module::compute"));
     for(const auto backend : {backend_t::cuda, backend_t::hip, backend_t::sycl})
     {
@@ -86,7 +98,7 @@ static std::optional<backend_t> available_gpu()
 
 TEST_SUITE("sight::compute::resource_manager")
 {
-    TEST_CASE("resident_pipeline_across_service_updates")
+    TEST_CASE_FIXTURE(runtime_fixture, "resident_pipeline_across_service_updates")
     {
         const auto backend = available_gpu();
         if(!backend)

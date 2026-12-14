@@ -27,6 +27,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -51,7 +52,7 @@ struct device_representation final : core::memory::buffer_representation
 {
     using view_type = Kokkos::View<PixelT*, typename ExecSpace::memory_space>;
     std::shared_ptr<void> reservation;
-    view_type view;
+    view_type view {};
 
     /// Reserves and allocates _size elements in the execution space's selected default device.
     device_representation(std::size_t _size, const char* _label) :
@@ -66,11 +67,23 @@ struct device_representation final : core::memory::buffer_representation
     void download(void* _destination, std::size_t _bytes) const override
     {
         SIGHT_THROW_IF("Compute download size mismatch.", _bytes != view.extent(0) * sizeof(PixelT));
-        Kokkos::View<PixelT*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > host(
-            static_cast<PixelT*>(_destination),
-            view.extent(0)
-        );
-        Kokkos::deep_copy(host, view);
+        if constexpr(std::is_same_v<typename ExecSpace::memory_space, Kokkos::HostSpace>)
+        {
+            // Published host views have already completed their kernels and can be read from any thread.
+            if(_bytes != 0)
+            {
+                std::memcpy(_destination, view.data(), _bytes);
+            }
+        }
+        else
+        {
+            Kokkos::View<PixelT*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > host(
+                static_cast<PixelT*>(_destination),
+                view.extent(0)
+            );
+            Kokkos::deep_copy(host, view);
+        }
+
         resource_manager::get().record_download();
     }
 };
@@ -183,7 +196,7 @@ private:
     }
 
     std::shared_ptr<representation> m_representation;
-    view_type m_device_data;
+    view_type m_device_data {};
     core::memory::buffer_object::csptr m_storage;
     core::memory::buffer_object::buffer_access_guard* m_access {nullptr};
 };

@@ -23,10 +23,26 @@
 
 #include <compute/__/backend/types.hpp>
 
+#include <memory>
 #include <optional>
+
+namespace sight::core::thread
+{
+
+class worker;
+
+} // namespace sight::core::thread
 
 namespace sight::compute
 {
+
+namespace detail
+{
+
+/// Binds the worker that initialized the Kokkos runtime. The provider keeps it alive until finalization completes.
+SIGHT_COMPUTE_API void set_kokkos_worker(const std::shared_ptr<core::thread::worker>& _worker);
+
+} // namespace detail
 
 class SIGHT_COMPUTE_CLASS_API kokkos_runtime_use final
 {

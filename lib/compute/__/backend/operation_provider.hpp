@@ -21,12 +21,12 @@
 
 #pragma once
 
-#include <compute/__/backend/runtime.hpp>
 #include <compute/__/backend/types.hpp>
 
 #include <core/macros.hpp>
 
 #include <concepts>
+#include <functional>
 #include <optional>
 #include <string_view>
 
@@ -55,8 +55,8 @@ public:
 
 private:
 
-    /// Acquires dispatch protection for bound runtimes; CPU providers return an empty guard.
-    [[nodiscard]] SIGHT_COMPUTE_API kokkos_runtime_use acquire_operation_use() const;
+    /// Runs on the bound Kokkos runtime's owner thread or on the caller for CPU reference providers.
+    SIGHT_COMPUTE_API void invoke(const std::function<void()>& _operation) const;
 
     template<class Provider, class Function>
     friend void extension::dispatch(backend_t _backend, Function&& _function);
