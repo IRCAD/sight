@@ -23,6 +23,7 @@
 
 #include <data/boolean.hpp>
 #include <data/integer.hpp>
+#include <data/ivec2.hpp>
 #include <data/real.hpp>
 #include <data/string.hpp>
 
@@ -49,6 +50,7 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include <array>
 #include <atomic>
 #include <limits>
 #include <memory>
@@ -677,7 +679,7 @@ TEST_SUITE("sight::module::ui::qt::settings")
         });
     }
 
-    TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "non_linear_slider_observes_choices_and_external_values")
+    TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "comboslider_values_stay_among_choices_read_together")
     {
         test_service(
             "sight::module::ui::qt::settings",
@@ -686,6 +688,11 @@ TEST_SUITE("sight::module::ui::qt::settings")
             auto value   = std::make_shared<sight::data::integer>(90);
             auto choices = std::make_shared<sight::data::string>("25;50;90;120;150");
             auto worker  = sight::core::thread::get_default_worker();
+            std::atomic<int> notifications {0};
+            auto observer = sight::core::com::new_slot([&]{++notifications;});
+            observer->set_worker(worker);
+            auto connection = value->signal(sight::data::signals::MODIFIED)->connect(observer);
+
             sight::service::config_t config;
             sight::module::ui::qt::ut::add_item(config, "nonlin", "integer");
             config.put("item.<xmlattr>.widget", "comboslider");
@@ -694,85 +701,63 @@ TEST_SUITE("sight::module::ui::qt::settings")
             _service->set_inout(value, "item.data", true, false, 0);
             _service->set_input(choices, "item.values", true, false, 0);
             worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
-            CHECK(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/min_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "25"
-            );
-            CHECK(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/max_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "150"
-            );
-            worker->post_task<void>(
-                [&]
-            {
-                choices->set_value("37;70;105;135;160");
-                choices->async_emit(sight::data::signals::MODIFIED);
-            }).get();
-            SIGHT_TEST_FAIL_WAIT(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/min_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "37"
-            );
-            CHECK(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/max_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "160"
-            );
-            worker->post_task<void>(
-                [&]
-            {
-                value->set_value(135);
-                value->async_emit(sight::data::signals::MODIFIED);
-            }).get();
-            SIGHT_TEST_FAIL_WAIT(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/value_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "135"
-            );
+            const auto labels = [&_service]
+                                {
+                                    std::string text;
+                                    for(const auto* part : {"min_label", "value_label", "max_label"})
+                                    {
+                                        text += query_widget<QLabel>(
+                                            sight::module::ui::qt::ut::name(_service, std::string("nonlin/") + part),
+                                            [](QLabel* _label){return _label->text().toStdString();}).value_or("?")
+                                                + " ";
+                                    }
 
-            // A value outside the choices, then choices holding it: the label shows it
+                                    return text;
+                                };
+            const auto set = [&](const auto& _data, auto _value, bool _notify = true)
+                             {
+                                 worker->post_task<void>(
+                                     [&]
+                {
+                    _data->set_value(_value);
+                    if(_notify)
+                    {
+                        _data->async_emit(sight::data::signals::MODIFIED);
+                    }
+                }).get();
+                             };
+            const auto value_is = [&](std::int64_t _value)
+                                  {
+                                      return worker->post_task<bool>([&]{return value->value() == _value;}).get();
+                                  };
+            SIGHT_TEST_FAIL_WAIT(labels() == "25 90 150 ");
+
+            // New choices alone, without the value: it is replaced by the nearest choice, written and notified
+            set(choices, std::string("37;70;105;135;160"));
+            SIGHT_TEST_FAIL_WAIT((labels() == "37 105 160 " && value_is(105) && notifications == 1));
+
+            // Choices and value written together, then notified, the value first: nothing is corrected
+            set(choices, std::string("10;20;30"), false);
+            set(value, std::int64_t {20}, false);
             worker->post_task<void>(
                 [&]
             {
-                value->set_value(200);
                 value->async_emit(sight::data::signals::MODIFIED);
-                choices->set_value("37;70;105;135;160;200");
                 choices->async_emit(sight::data::signals::MODIFIED);
             }).get();
-            SIGHT_TEST_FAIL_WAIT(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/max_label"),
-                    [](auto* _w)
+            SIGHT_TEST_FAIL_WAIT((labels() == "10 20 30 " && value_is(20) && notifications == 2));
+
+            // A value set alone, not among the choices: it is replaced by the nearest one, written and notified
+            set(value, std::int64_t {26});
+            SIGHT_TEST_FAIL_WAIT((labels() == "10 30 30 " && value_is(30) && notifications == 4));
+            worker->post_task<void>(
+                [&]
             {
-                return _w->text();
-            }) == "200"
-            );
-            CHECK(
-                query_widget<QLabel>(
-                    sight::module::ui::qt::ut::name(_service, "nonlin/value_label"),
-                    [](auto* _w)
-            {
-                return _w->text();
-            }) == "200"
-            );
-            worker->post_task<void>([&]{_service->stop().get();}).get();
+                // The values set by the test, and one correction each time a value was not among the choices
+                CHECK(notifications == 4);
+                connection.disconnect();
+                _service->stop().get();
+            }).get();
         });
     }
 
@@ -796,12 +781,21 @@ TEST_SUITE("sight::module::ui::qt::settings")
             observer->set_worker(worker);
             auto connection = selected->signal(sight::data::signals::MODIFIED)->connect(observer);
 
+            auto raw_only = std::make_shared<sight::data::boolean>(true);
             sight::service::config_t config;
             sight::module::ui::qt::ut::add_item(config, "preview", "plain_combobox");
             config.put("item.<xmlattr>.values", "choices");
+            sight::module::ui::qt::ut::add_item(config, "raw_only", "bool", "preview", "Raw");
             _service->set_inout(selected, "item.data", true, false, 0);
             _service->set_input(choices, "item.values", true, false, 0);
+            _service->set_inout(raw_only, "item.data", true, false, 1);
             worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
+            const auto raw_only_enabled = [&_service]
+                                          {
+                                              return query_widget<QWidget>(
+                                                  sight::module::ui::qt::ut::name(_service, "raw_only/box"),
+                                                  [](QWidget* _widget){return _widget->isEnabled();});
+                                          };
             const auto combo =
                 sight::ui::test::gui_fixture::find_widget<QComboBox>(
                     sight::module::ui::qt::ut::name(
@@ -854,6 +848,9 @@ TEST_SUITE("sight::module::ui::qt::settings")
             }
 
             // Restore stereo and retain a valid external selection across repeated choices notifications.
+            query_widget<QComboBox>(sight::module::ui::qt::ut::name(_service, "preview"), [](auto*){return 0;});
+            worker->post_task<void>([]{}).get();
+            const int before_choices = notifications;
             worker->post_task<void>(
                 [&]
             {
@@ -870,6 +867,11 @@ TEST_SUITE("sight::module::ui::qt::settings")
                     ),
                     [](auto* _w){return _w->count();}) == 3
             );
+
+            // The index is valid in the new choices: the earlier corrections of external values are not notified again
+            query_widget<QComboBox>(sight::module::ui::qt::ut::name(_service, "preview"), [](auto*){return 0;});
+            worker->post_task<void>([]{}).get();
+            CHECK(notifications == before_choices);
             worker->post_task<void>(
                 [&]
             {
@@ -886,6 +888,23 @@ TEST_SUITE("sight::module::ui::qt::settings")
                     ),
                     [](auto* _w){return _w->currentIndex();}) == 1
             );
+
+            // The items depending on the combobox follow a value changed outside
+            SIGHT_TEST_FAIL_WAIT(raw_only_enabled() == false);
+            worker->post_task<void>(
+                [&]
+            {
+                selected->set_value(0);
+                selected->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(raw_only_enabled() == true);
+            worker->post_task<void>(
+                [&]
+            {
+                selected->set_value(1);
+                selected->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(raw_only_enabled() == false);
             worker->post_task<void>([&]{choices->async_emit(sight::data::signals::MODIFIED);}).get();
             worker->post_task<void>([&]{CHECK(selected->value() == 1); CHECK(combo->currentIndex() == 1);}).get();
             CHECK(notifications < 30);
@@ -933,7 +952,9 @@ TEST_SUITE("sight::module::ui::qt::settings")
             item.put("<xmlattr>.reset", false);
             config.add_child("item", item);
             sight::module::ui::qt::ut::add_item(config, "text", "plain_combobox");
+            auto numeric_choices = std::make_shared<sight::data::string>("10;20");
             _service->set_inout(numeric, "item.data", true, false, 0);
+            _service->set_input(numeric_choices, "item.values", true, false, 0);
             _service->set_inout(text, "item.data", true, false, 1);
             auto worker = sight::core::thread::get_default_worker();
             worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
@@ -945,6 +966,25 @@ TEST_SUITE("sight::module::ui::qt::settings")
                 return _w->currentText();
             }) == "20"
             );
+
+            // Choices without the value show none, rather than a first choice that is not the value of the data
+            worker->post_task<void>(
+                [&]
+            {
+                numeric_choices->set_value("10;30");
+                numeric_choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(
+                query_widget<QComboBox>(
+                    sight::module::ui::qt::ut::name(_service, "numeric"),
+                    [](QComboBox* _w){return _w->itemText(1) == "30";})
+            );
+            CHECK(
+                query_widget<QComboBox>(
+                    sight::module::ui::qt::ut::name(_service, "numeric"),
+                    [](QComboBox* _w){return _w->currentIndex();}) == -1
+            );
+            worker->post_task<void>([&]{CHECK(numeric->value() == 20);}).get();
             CHECK(
                 query_widget<QComboBox>(
                     sight::module::ui::qt::ut::name(_service, "text"),
@@ -1069,6 +1109,247 @@ TEST_SUITE("sight::module::ui::qt::settings")
             worker->post_task<void>([combo]{combo->setCurrentIndex(2);}).get();
             CHECK_EQ(enabled("selected"), false);
             CHECK_EQ(enabled("leaf"), false);
+        });
+    }
+
+    TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "refreshing_dependencies_writes_no_data")
+    {
+        test_service(
+            "sight::module::ui::qt::settings",
+            [](const sight::service::base::sptr& _service)
+        {
+            auto mode     = std::make_shared<sight::data::string>("a");
+            auto choices  = std::make_shared<sight::data::string>("Alpha=a;Beta=b");
+            auto selected = std::make_shared<sight::data::boolean>(true);
+            auto leaf     = std::make_shared<sight::data::integer>(5);
+            auto worker   = sight::core::thread::get_default_worker();
+            std::atomic<int> writes {0};
+            auto observer = sight::core::com::new_slot([&]{++writes;});
+            observer->set_worker(worker);
+            auto mode_connection     = mode->signal(sight::data::signals::MODIFIED)->connect(observer);
+            auto selected_connection = selected->signal(sight::data::signals::MODIFIED)->connect(observer);
+
+            sight::service::config_t config;
+            sight::module::ui::qt::ut::add_item(config, "mode", "plain_combobox");
+            config.put("item.<xmlattr>.values", "choices");
+            sight::module::ui::qt::ut::add_item(config, "selected", "bool", "mode", "Gamma");
+            sight::module::ui::qt::ut::add_item(config, "leaf", "integer", "selected");
+            _service->set_inout(mode, "item.data", true, false, 0);
+            _service->set_input(choices, "item.values", true, false, 0);
+            _service->set_inout(selected, "item.data", true, false, 1);
+            _service->set_inout(leaf, "item.data", true, false, 2);
+            worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
+            const auto enabled = [&_service](const std::string& _name)
+                                 {
+                                     return query_widget<QWidget>(
+                                         sight::module::ui::qt::ut::name(_service, _name + "/box"),
+                                         [](QWidget* _widget){return _widget->isEnabled();});
+                                 };
+            SIGHT_TEST_FAIL_WAIT(enabled("leaf") == false);
+
+            // The same value under another label: the dependent items follow, no value is written
+            worker->post_task<void>(
+                [&]
+            {
+                choices->set_value("Gamma=a;Beta=b");
+                choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(enabled("leaf") == true);
+
+            // The value is not among the choices: none is shown, the dependent items are disabled, the value is kept
+            worker->post_task<void>(
+                [&]
+            {
+                choices->set_value("Gamma=g;Beta=b");
+                choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(enabled("leaf") == false);
+            CHECK(
+                query_widget<QComboBox>(
+                    sight::module::ui::qt::ut::name(_service, "mode"),
+                    [](QComboBox* _combo){return _combo->currentIndex();}) == -1
+            );
+            worker->post_task<void>(
+                [&]
+            {
+                choices->set_value("Gamma=a;Beta=b");
+                choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(enabled("leaf") == true);
+
+            // No choice left: the dependent items are disabled and the value is kept
+            worker->post_task<void>(
+                [&]
+            {
+                choices->set_value("");
+                choices->async_emit(sight::data::signals::MODIFIED);
+            }).get();
+            SIGHT_TEST_FAIL_WAIT(enabled("leaf") == false);
+            worker->post_task<void>(
+                [&]
+            {
+                CHECK(mode->value() == "a");
+                CHECK(selected->value());
+                CHECK(writes == 0);
+                mode_connection.disconnect();
+                selected_connection.disconnect();
+                _service->stop().get();
+            }).get();
+        });
+    }
+
+    TEST_CASE_FIXTURE(sight::ui::test::gui_fixture, "values_stay_within_bounds_read_together")
+    {
+        test_service(
+            "sight::module::ui::qt::settings",
+            [](const sight::service::base::sptr& _service)
+        {
+            auto gain      = std::make_shared<sight::data::integer>(30);
+            auto gain_min  = std::make_shared<sight::data::real>(0.);
+            auto gain_max  = std::make_shared<sight::data::real>(50.);
+            auto level     = std::make_shared<sight::data::real>(0.3);
+            auto level_min = std::make_shared<sight::data::real>(0.);
+            auto level_max = std::make_shared<sight::data::real>(0.5);
+            auto count     = std::make_shared<sight::data::ivec2>(sight::data::ivec2::array_t {30, 40});
+            auto count_min = std::make_shared<sight::data::real>(0.);
+            auto count_max = std::make_shared<sight::data::real>(50.);
+            auto worker    = sight::core::thread::get_default_worker();
+            std::atomic<int> notifications {0};
+            auto observer = sight::core::com::new_slot([&]{++notifications;});
+            observer->set_worker(worker);
+            auto gain_connection  = gain->signal(sight::data::signals::MODIFIED)->connect(observer);
+            auto level_connection = level->signal(sight::data::signals::MODIFIED)->connect(observer);
+            auto count_connection = count->signal(sight::data::signals::MODIFIED)->connect(observer);
+
+            sight::service::config_t config;
+            sight::module::ui::qt::ut::add_item(config, "gain", "integer");
+            config.back().second.put("<xmlattr>.widget", "slider");
+            config.back().second.put("<xmlattr>.min", "gain_min");
+            config.back().second.put("<xmlattr>.max", "gain_max");
+            sight::module::ui::qt::ut::add_item(config, "level", "real");
+            config.back().second.put("<xmlattr>.widget", "slider");
+            config.back().second.put("<xmlattr>.decimals", 2);
+            config.back().second.put("<xmlattr>.min", "level_min");
+            config.back().second.put("<xmlattr>.max", "level_max");
+            sight::module::ui::qt::ut::add_item(config, "count", "integer");
+            config.back().second.put("<xmlattr>.min", "count_min");
+            config.back().second.put("<xmlattr>.max", "count_max");
+            _service->set_inout(gain, "item.data", true, false, 0);
+            _service->set_input(gain_min, "item.min", true, false, 0);
+            _service->set_input(gain_max, "item.max", true, false, 0);
+            _service->set_inout(level, "item.data", true, false, 1);
+            _service->set_input(level_min, "item.min", true, false, 1);
+            _service->set_input(level_max, "item.max", true, false, 1);
+            _service->set_inout(count, "item.data", true, false, 2);
+            _service->set_input(count_min, "item.min", true, false, 2);
+            _service->set_input(count_max, "item.max", true, false, 2);
+            worker->post_task<void>([&]{_service->configure(config); _service->start().get();}).get();
+            const auto label = [&_service](const std::string& _key)
+                               {
+                                   return query_widget<QLabel>(
+                                       sight::module::ui::qt::ut::name(_service, _key + "/value_label"),
+                                       [](QLabel* _label){return _label->text().toStdString();});
+                               };
+            const auto spin = [&_service](const std::string& _name)
+                              {
+                                  return query_widget<QSpinBox>(
+                                      sight::module::ui::qt::ut::name(_service, _name),
+                                      [](QSpinBox* _spin){return _spin->value();});
+                              };
+            SIGHT_TEST_FAIL_WAIT(label("gain") == "30");
+
+            const auto set = [&](const auto& _data, auto _value, bool _notify = true)
+                             {
+                                 worker->post_task<void>(
+                                     [&]
+                {
+                    _data->set_value(_value);
+                    if(_notify)
+                    {
+                        _data->async_emit(sight::data::signals::MODIFIED);
+                    }
+                }).get();
+                             };
+            const auto data_is = [&](std::int64_t _gain, double _level, sight::data::ivec2::array_t _count)
+                                 {
+                                     return worker->post_task<bool>(
+                                         [&]
+                {
+                    return gain->value() == _gain && level->value() == _level && count->value() == _count;
+                }).get();
+                                 };
+
+            // A value set alone outside the bounds is brought back to the nearest bound, written and notified
+            set(gain, std::int64_t {80});
+            set(level, 0.8);
+            set(count, sight::data::ivec2::array_t {80, 20});
+            SIGHT_TEST_FAIL_WAIT(
+                (label("gain") == "50" && label("level") == "0.50" && spin("count") == 50 && spin("count/1") == 20
+                 && data_is(50, 0.5, {50, 20}) && notifications == 6)
+            );
+
+            // Bounds and value written together, then notified in any order: the widget reads the three, nothing is
+            // corrected
+            using written_t   = std::array<sight::data::object::sptr, 9>;
+            const auto notify = [&](const written_t& _written)
+                                {
+                                    worker->post_task<void>(
+                                        [&]
+                {
+                    for(const auto& data : _written)
+                    {
+                        data->async_emit(sight::data::signals::MODIFIED);
+                    }
+                }).get();
+                                };
+            set(gain_min, 200., false);
+            set(gain_max, 300., false);
+            set(gain, std::int64_t {250}, false);
+            set(level_min, 2., false);
+            set(level_max, 3., false);
+            set(level, 2.5, false);
+            set(count_min, 200., false);
+            set(count_max, 300., false);
+            set(count, sight::data::ivec2::array_t {250, 220}, false);
+            notify({gain, gain_min, gain_max, level, level_min, level_max, count, count_min, count_max});
+            SIGHT_TEST_FAIL_WAIT(
+                (label("gain") == "250" && label("level") == "2.50" && spin("count") == 250 && spin("count/1") == 220
+                 && data_is(250, 2.5, {250, 220}))
+            );
+
+            set(gain_min, 60., false);
+            set(gain_max, 100., false);
+            set(gain, std::int64_t {80}, false);
+            set(level_min, 0.6, false);
+            set(level_max, 1., false);
+            set(level, 0.8, false);
+            set(count_min, 60., false);
+            set(count_max, 100., false);
+            set(count, sight::data::ivec2::array_t {80, 70}, false);
+            notify({gain_min, gain_max, gain, level_min, level_max, level, count_min, count_max, count});
+            SIGHT_TEST_FAIL_WAIT(
+                (label("gain") == "80" && label("level") == "0.80" && spin("count") == 80 && spin("count/1") == 70
+                 && data_is(80, 0.8, {80, 70}))
+            );
+
+            // New bounds alone, away from the value: it is brought back within them, written and notified
+            set(gain_max, 70.);
+            set(level_max, 0.7);
+            set(count_max, 70.);
+            SIGHT_TEST_FAIL_WAIT(
+                (label("gain") == "70" && label("level") == "0.70" && spin("count") == 70 && spin("count/1") == 70
+                 && data_is(70, 0.7, {70, 70}))
+            );
+            worker->post_task<void>(
+                [&]
+            {
+                // The values set by the test, and one correction each time a value was outside its bounds
+                CHECK(notifications == 15);
+                gain_connection.disconnect();
+                level_connection.disconnect();
+                count_connection.disconnect();
+                _service->stop().get();
+            }).get();
         });
     }
 

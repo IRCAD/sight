@@ -51,12 +51,12 @@
 #include <QGraphicsColorizeEffect>
 #include <QGroupBox>
 #include <QLineEdit>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QString>
 #include <QStyle>
-#include <QTimer>
 #include <QToolButton>
 #include <QVariantMap>
 
@@ -672,38 +672,33 @@ void settings::starting()
                     depends_widget->installEventFilter(this);
                 }
 
-                auto* check_box     = qobject_cast<QCheckBox*>(depends_widget);
-                auto* switch_button = qobject_cast<sight::ui::qt::widget::switch_button*>(depends_widget);
-                if(check_box != nullptr)
+                std::function<void()> refresh;
+                if(auto* check_box = qobject_cast<QCheckBox*>(depends_widget); check_box != nullptr)
                 {
-                    QObject::connect(
-                        check_box,
-                        &QCheckBox::toggled,
-                        this,
-                        [ = ]{on_depends_changed(check_box, widget, depends_reverse);});
-                    on_depends_changed(check_box, widget, depends_reverse);
+                    refresh = [ = ]{on_depends_changed(check_box, widget, depends_reverse);};
+                    QObject::connect(check_box, &QCheckBox::toggled, this, refresh);
                 }
-                else if(switch_button != nullptr)
+                else if(auto* switch_button = qobject_cast<sight::ui::qt::widget::switch_button*>(depends_widget);
+                        switch_button != nullptr)
                 {
+                    refresh = [ = ]{on_depends_changed(switch_button, widget, depends_reverse);};
                     QObject::connect(
                         switch_button,
                         &sight::ui::qt::widget::switch_button::state_changed,
                         this,
-                        [ = ]{on_depends_changed(switch_button, widget, depends_reverse);});
-                    on_depends_changed(switch_button, widget, depends_reverse);
+                        refresh
+                    );
                 }
-                else
+                else if(auto* combo_box = qobject_cast<QComboBox*>(depends_widget); combo_box != nullptr)
                 {
-                    auto* combo_box = qobject_cast<QComboBox*>(depends_widget);
-                    if(combo_box != nullptr)
-                    {
-                        QObject::connect(
-                            combo_box,
-                            QOverload<int>::of(&QComboBox::currentIndexChanged),
-                            this,
-                            [ = ]{on_depends_changed(combo_box, widget, depends_value, depends_reverse);});
-                        on_depends_changed(combo_box, widget, depends_value, depends_reverse);
-                    }
+                    refresh = [ = ]{on_depends_changed(combo_box, widget, depends_value, depends_reverse);};
+                    QObject::connect(combo_box, QOverload<int>::of(&QComboBox::currentIndexChanged), this, refresh);
+                }
+
+                if(refresh)
+                {
+                    refresh();
+                    m_dependents.emplace(depends_widget, std::move(refresh));
                 }
             }
         }
@@ -747,8 +742,8 @@ void settings::starting()
         };
 
     bind(m_values, [this, item_keys](const std::string& _v, std::size_t _i){update_range(_v, item_keys[_i]);});
-    bind(m_min, [this, item_keys](double _v, std::size_t _i){update_min(_v, item_keys[_i]);});
-    bind(m_max, [this, item_keys](double _v, std::size_t _i){update_max(_v, item_keys[_i]);});
+    bind(m_min, [this, item_keys](double /*_v*/, std::size_t _i){update_bounds(item_keys[_i]);});
+    bind(m_max, [this, item_keys](double /*_v*/, std::size_t _i){update_bounds(item_keys[_i]);});
     bind(m_read_only, [this, item_keys](bool _v, std::size_t _i){update_read_only(_v, item_keys[_i]);});
 
     // Hiding the form row hides the label, the widgets and the reset button, and removes the row spacing
@@ -814,6 +809,7 @@ void settings::stopping()
     m_settings_slots.clear();
     m_attribute_slots.clear();
     m_param_boxes.clear(); // Avoid keeping dangling pointers
+    m_dependents.clear();
 
     // The container is deleted later, from the event loop: until then, its widgets must not reach this service,
     // which may be destroyed by then.
@@ -833,30 +829,24 @@ void settings::stopping()
 
 bool settings::eventFilter(QObject* _watched, QEvent* _event)
 {
+    // A disabled widget disables the items depending on it
     if(_event->type() == ::QEvent::EnabledChange)
     {
-        auto* check_box = qobject_cast<QCheckBox*>(_watched);
-        if(check_box != nullptr)
-        {
-            check_box->toggled(check_box->isChecked());
-        }
-
-        auto* switch_button = qobject_cast<sight::ui::qt::widget::switch_button*>(_watched);
-        if(switch_button != nullptr)
-        {
-            switch_button->state_changed(switch_button->isChecked() ? Qt::Checked : Qt::Unchecked);
-        }
-        else
-        {
-            auto* combo_box = qobject_cast<QComboBox*>(_watched);
-            if(combo_box != nullptr)
-            {
-                combo_box->currentIndexChanged(combo_box->currentIndex());
-            }
-        }
+        refresh_dependents(_watched);
     }
 
     return false;
+}
+
+//-----------------------------------------------------------------------------
+
+void settings::refresh_dependents(const QObject* _widget)
+{
+    const auto [first, last] = m_dependents.equal_range(_widget);
+    for(const auto& refresh : std::ranges::subrange(first, last) | std::views::values)
+    {
+        refresh();
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -899,7 +889,8 @@ void settings::on_depends_changed(sight::ui::qt::widget::switch_button* _switch_
 
 void settings::on_depends_changed(QComboBox* _combo_box, QWidget* _widget, const std::string& _value, bool _reverse)
 {
-    if(!_combo_box->isEnabled())
+    // Nothing depends on an unknown value
+    if(!_combo_box->isEnabled() || _combo_box->currentIndex() < 0)
     {
         set_depends_enabled(_widget, false);
     }
@@ -1589,6 +1580,9 @@ QPushButton* settings::create_double_slider_widget(
     max_value_label->setStyleSheet(qApp->styleSheet());
 
     auto* const value_label = new QLabel();
+    slider->setProperty("min_label", QVariant::fromValue<QLabel*>(min_value_label));
+    slider->setProperty("max_label", QVariant::fromValue<QLabel*>(max_value_label));
+    slider->setProperty("value_label", QVariant::fromValue<QLabel*>(value_label));
     value_label->setStyleSheet("QLabel { font: bold; }");
     value_label->setText(QString::number(init_value, 'f', decimals));
     value_label->setToolTip("Current value.");
@@ -1708,6 +1702,9 @@ QPushButton* settings::create_integer_slider_widget(
     max_value_label->setStyleSheet(qApp->styleSheet());
 
     auto* value_label = new QLabel();
+    slider->setProperty("min_label", QVariant::fromValue<QLabel*>(min_value_label));
+    slider->setProperty("max_label", QVariant::fromValue<QLabel*>(max_value_label));
+    slider->setProperty("value_label", QVariant::fromValue<QLabel*>(value_label));
     value_label->setStyleSheet("QLabel { font: bold; }");
     value_label->setText(QString("%1").arg(slider->value()));
     value_label->setToolTip("Current value.");
@@ -1939,24 +1936,10 @@ void settings::create_enum_combobox_widget(
     apply_combobox_icons(combo_box);
     _layout->addWidget(combo_box);
 
-    const bool is_string = data<sight::data::string>(combo_box) != nullptr;
+    show_combobox_value(combo_box, false);
 
-    // Set the comboBox to the default value
-    if(is_string)
+    if(const auto obj = data<sight::data::string>(combo_box); obj)
     {
-        const auto obj        = data<sight::data::string>(combo_box);
-        const auto init_value = obj->value();
-
-        for(std::size_t idx = 0 ; const auto& choice : _data)
-        {
-            if(choice == init_value)
-            {
-                combo_box->setCurrentText(QString::fromStdString(_values[idx]));
-            }
-
-            ++idx;
-        }
-
         connect_data(obj, _setup.key);
 
         QObject::connect(
@@ -1971,12 +1954,8 @@ void settings::create_enum_combobox_widget(
     }
     else if(const auto integer_obj = data<sight::data::integer>(combo_box); integer_obj)
     {
-        const auto value = integer_obj->value();
-
         if(_setup.use_index)
         {
-            this->set_combobox_index(combo_box, value);
-
             QObject::connect(
                 combo_box,
                 QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -1988,8 +1967,6 @@ void settings::create_enum_combobox_widget(
         }
         else
         {
-            combo_box->setCurrentText(QString::number(value));
-
             QObject::connect(
                 combo_box,
                 &QComboBox::currentTextChanged,
@@ -2096,6 +2073,7 @@ void settings::create_enum_slider_widget(
     set_label_minimum_size(value_label, min_value, max_value);
     sight::ui::qt::detail::set_name(*value_label, widget_name(_setup.key, "value_label"));
     value_label->setAlignment(Qt::AlignCenter);
+    slider->setProperty("value_label", QVariant::fromValue<QLabel*>(value_label));
 
     // Sub layout setup
     {
@@ -2558,26 +2536,246 @@ double settings::get_double_slider_value(const QSlider* _slider)
 
 //------------------------------------------------------------------------------
 
-void settings::set_combobox_index(QComboBox* _combobox, std::int64_t _value)
+std::optional<std::int64_t> settings::set_combobox_index(QComboBox* _combobox, std::int64_t _value)
 {
-    const QSignalBlocker blocker(_combobox);
     if(_combobox->count() == 0)
     {
         _combobox->setCurrentIndex(-1);
-        return;
+        return std::nullopt;
     }
 
     const bool invalid = _value < 0 || _value >= _combobox->count();
-    const auto index   = invalid ? 0 : _value;
-    _combobox->setCurrentIndex(static_cast<int>(index));
+    _combobox->setCurrentIndex(invalid ? 0 : static_cast<int>(_value));
+    return invalid ? std::optional<std::int64_t>(0) : std::nullopt;
+}
 
-    if(invalid)
+//------------------------------------------------------------------------------
+
+void settings::show_combobox_value(QComboBox* _combobox, bool _choices_changed)
+{
+    std::optional<std::int64_t> corrected;
     {
-        const auto integer = data<sight::data::integer>(_combobox);
-        if(integer->value() != index)
+        // The combobox signals would write the data: the items depending on it are refreshed below
+        const QSignalBlocker blocker(_combobox);
+
+        // A value no longer among the choices shows none: the first choice would not be the value of the data
+        const auto show = [_combobox](const QString& _value)
+                          {
+                              const auto data_index = _combobox->findData(_value);
+                              _combobox->setCurrentIndex(data_index >= 0 ? data_index : _combobox->findText(_value));
+                          };
+
+        if(const auto string = data<sight::data::string>(_combobox); string)
         {
-            update_data<sight::data::integer>(_combobox, index);
+            show(QString::fromStdString(string->value()));
         }
+        else if(const auto integer = data<sight::data::integer>(_combobox); integer)
+        {
+            if(_combobox->property(qt_property::s_use_index).toBool())
+            {
+                // An index out of the choices is corrected; no choice at all holds no index
+                corrected = set_combobox_index(_combobox, integer->value());
+                if(_choices_changed && _combobox->count() == 0 && integer->value() != -1)
+                {
+                    corrected = -1;
+                }
+            }
+            else
+            {
+                show(QString::number(integer->value()));
+            }
+        }
+    }
+
+    refresh_dependents(_combobox);
+    if(corrected)
+    {
+        write_correction<sight::data::integer>(_combobox, *corrected);
+    }
+}
+
+//------------------------------------------------------------------------------
+
+void settings::show_slider_value(QSlider* _slider)
+{
+    const auto real    = data<sight::data::real>(_slider);
+    const auto integer = real ? nullptr : data<sight::data::integer>(_slider);
+    std::optional<double> corrected_real;
+    std::optional<std::int64_t> corrected_integer;
+    {
+        // Shown without the slider signals, which would write the data again
+        const QSignalBlocker blocker(_slider);
+        if(real)
+        {
+            const double min   = _slider->property("min").toDouble();
+            const double max   = _slider->property("max").toDouble();
+            const double value = std::min(std::max(real->value(), min), max);
+            set_double_slider_range(_slider, value);
+            if(value != real->value())
+            {
+                corrected_real = value;
+            }
+        }
+        else if(integer)
+        {
+            const std::int64_t value = std::min<std::int64_t>(
+                std::max<std::int64_t>(integer->value(), _slider->minimum()),
+                _slider->maximum()
+            );
+            _slider->setValue(static_cast<int>(value));
+            if(value != integer->value())
+            {
+                corrected_integer = value;
+            }
+        }
+    }
+
+    auto* const min_label   = _slider->property("min_label").value<QLabel*>();
+    auto* const max_label   = _slider->property("max_label").value<QLabel*>();
+    auto* const value_label = _slider->property("value_label").value<QLabel*>();
+    if(real)
+    {
+        on_double_slider_mapped(value_label, _slider);
+        on_double_slider_range_mapped(min_label, max_label, _slider);
+    }
+    else
+    {
+        on_slider_mapped(value_label, _slider);
+        on_slider_range_mapped(min_label, max_label, _slider);
+    }
+
+    if(corrected_real)
+    {
+        write_correction<sight::data::real>(_slider, *corrected_real);
+    }
+    else if(corrected_integer)
+    {
+        write_correction<sight::data::integer>(_slider, *corrected_integer);
+    }
+}
+
+//------------------------------------------------------------------------------
+
+void settings::show_enum_slider_value(sight::ui::qt::widget::non_linear_slider* _slider)
+{
+    // The choices are read with the value, whichever one was modified: a producer writes them before emitting, so
+    // the slider never shows a new value among old choices
+    const auto index = static_cast<std::size_t>(_slider->property(qt_property::s_data_index).toUInt());
+    if(const auto choices_data = std::as_const(m_values)[index].lock(); choices_data)
+    {
+        std::vector<std::string> labels;
+        std::vector<std::string> keys;
+        parse_enum_string(choices_data->value(), labels, keys);
+        std::vector<int> choices;
+        std::ranges::transform(labels, std::back_inserter(choices), [](const std::string& _s){return std::stoi(_s);});
+        if(choices != _slider->values())
+        {
+            const QSignalBlocker blocker(_slider);
+            _slider->set_values(choices);
+        }
+    }
+
+    // The nearest choice, as a value is brought back to the nearest bound
+    const auto nearest = [_slider](std::int64_t _value)
+                         {
+                             const auto& choices = _slider->values();
+                             const auto above    = std::ranges::lower_bound(choices, _value);
+                             if(above == choices.begin())
+                             {
+                                 return choices.front();
+                             }
+
+                             if(above == choices.end() || _value - *std::prev(above) <= *above - _value)
+                             {
+                                 return *std::prev(above);
+                             }
+
+                             return *above;
+                         };
+
+    std::optional<std::string> corrected_string;
+    std::optional<std::int64_t> corrected_integer;
+    {
+        // Shown without the slider signals, which would write the data again
+        const QSignalBlocker blocker(_slider);
+        const bool no_choices = _slider->num_values() == 0;
+        if(const auto string = data<sight::data::string>(_slider); string)
+        {
+            std::optional<int> value;
+            try
+            {
+                value = std::stoi(string->value());
+            }
+            catch(const std::exception&)
+            {
+                SIGHT_WARN(get_id() << ": " << std::quoted(string->value()) << " is not an integer.");
+            }
+
+            if(no_choices)
+            {
+                if(value)
+                {
+                    _slider->set_value(*value);
+                }
+            }
+            else
+            {
+                const int shown = value ? nearest(*value) : _slider->values().front();
+                _slider->set_value(shown);
+                if(std::to_string(shown) != string->value())
+                {
+                    corrected_string = std::to_string(shown);
+                }
+            }
+        }
+        else if(const auto integer = data<sight::data::integer>(_slider); integer)
+        {
+            const std::int64_t value = integer->value();
+            if(_slider->property(qt_property::s_use_index).toBool())
+            {
+                if(!no_choices)
+                {
+                    const bool invalid = value < 0 || std::cmp_greater_equal(value, _slider->num_values());
+                    _slider->set_index(invalid ? 0 : static_cast<std::size_t>(value));
+                    if(invalid)
+                    {
+                        corrected_integer = 0;
+                    }
+                }
+            }
+            else if(no_choices)
+            {
+                _slider->set_value(static_cast<int>(value));
+            }
+            else
+            {
+                const int shown = nearest(value);
+                _slider->set_value(shown);
+                if(shown != value)
+                {
+                    corrected_integer = shown;
+                }
+            }
+        }
+    }
+
+    // Refreshes the labels, which follow the slider signals
+    if(_slider->num_values() != 0)
+    {
+        Q_EMIT _slider->range_changed(_slider->values().front(), _slider->values().back());
+        if(auto* const value_label = _slider->property("value_label").value<QLabel*>(); value_label != nullptr)
+        {
+            value_label->setText(QString::number(_slider->value()));
+        }
+    }
+
+    if(corrected_string)
+    {
+        write_correction<sight::data::string>(_slider, *corrected_string);
+    }
+    else if(corrected_integer)
+    {
+        write_correction<sight::data::integer>(_slider, *corrected_integer);
     }
 }
 
@@ -2601,135 +2799,33 @@ void settings::update_range(const std::string& _options, const std::string& _key
 
     if(auto* combobox = qobject_cast<QComboBox*>(widget); combobox != nullptr)
     {
-        QSignalBlocker blocker(combobox);
-        combobox->clear();
-
-        int idx = 0;
-        for(const auto& value : values)
         {
-            combobox->insertItem(idx, QString::fromStdString(value));
-            ++idx;
-        }
+            const QSignalBlocker blocker(combobox);
+            combobox->clear();
 
-        // Add optional data
-        idx = 0;
-        for(const auto& choice : data)
-        {
-            combobox->setItemData(idx, QString::fromStdString(choice));
-            ++idx;
-        }
-
-        apply_combobox_icons(combobox);
-
-        if(const auto string_obj = settings::data<sight::data::string>(combobox); string_obj)
-        {
-            const auto stored_value = QString::fromStdString(string_obj->value());
-            const auto data_index   = combobox->findData(stored_value);
-            const auto text_index   = combobox->findText(stored_value);
-            const auto index        = data_index >= 0 ? data_index : text_index;
-            if(index >= 0)
+            for(int idx = 0 ; const auto& value : values)
             {
-                combobox->setCurrentIndex(index);
+                combobox->insertItem(idx, QString::fromStdString(value));
+                ++idx;
             }
-        }
-        else if(const auto integer_obj = settings::data<sight::data::integer>(combobox); integer_obj)
-        {
-            const auto current_value = integer_obj->value();
 
-            if(combobox->property(qt_property::s_use_index).toBool())
+            // Add optional data
+            for(int idx = 0 ; const auto& choice : data)
             {
-                this->set_combobox_index(combobox, current_value);
+                combobox->setItemData(idx, QString::fromStdString(choice));
+                ++idx;
             }
-            else
-            {
-                combobox->setCurrentText(QString::number(current_value));
-            }
+
+            apply_combobox_icons(combobox);
         }
 
-        // The choices can change without a data value change; refresh dependent widgets after rebuilding the list.
-        QTimer::singleShot(
-            0,
-            combobox,
-            [combobox]
-            {
-                combobox->currentIndexChanged(combobox->currentIndex());
-            });
+        // The choices can change without a data value change: the value and the dependent items are shown again
+        show_combobox_value(combobox, true);
     }
     else if(auto* const non_linear_slider = qobject_cast<sight::ui::qt::widget::non_linear_slider*>(widget);
             non_linear_slider != nullptr)
     {
-        // Convert string values to integers
-        std::vector<int> int_values;
-        int_values.reserve(values.size());
-        std::ranges::transform(
-            values,
-            std::back_inserter(int_values),
-            [](const std::string& _s)
-            {
-                return std::stoi(_s);
-            });
-
-        // Retrieve the old value before updating the slider
-        const auto& old_value =
-            [&non_linear_slider, &_key, this]() -> std::optional<int>
-            {
-                if(const auto string_obj = settings::data<sight::data::string>(non_linear_slider); string_obj)
-                {
-                    try
-                    {
-                        return std::stoi(string_obj->value());
-                    }
-                    catch(...)
-                    {
-                        SIGHT_ERROR(
-                            "Failed to convert " << string_obj->value() << " string to integer for key: " << _key
-                        );
-                    }
-                }
-                else if(const auto integer_obj = settings::data<sight::data::integer>(non_linear_slider); integer_obj)
-                {
-                    const auto& old_values   = non_linear_slider->values();
-                    const auto current_value = integer_obj->value();
-
-                    if(non_linear_slider->property(qt_property::s_use_index).toBool())
-                    {
-                        if(current_value >= 0 && std::cmp_less(current_value, old_values.size()))
-                        {
-                            return old_values[static_cast<std::size_t>(current_value)];
-                        }
-                    }
-                    else
-                    {
-                        // If the slider is not using indices, return the value directly
-                        return current_value;
-                    }
-                }
-
-                return std::nullopt;
-            }();
-
-        QSignalBlocker guard(non_linear_slider);
-        // Apply new values
-        non_linear_slider->set_values(int_values);
-
-        // Reapply old value, if possible
-        if(old_value && std::ranges::find(int_values, *old_value) != int_values.end())
-        {
-            // If the old value is still in the new values, set it
-            non_linear_slider->set_value(*old_value);
-        }
-        else if(!int_values.empty())
-        {
-            // Otherwise, set the first value as default
-            non_linear_slider->set_index(0);
-        }
-
-        // The range signal also refreshes the endpoint labels, independently of data notifications.
-        guard.unblock();
-        if(!int_values.empty())
-        {
-            non_linear_slider->range_changed(int_values.front(), int_values.back());
-        }
+        show_enum_slider_value(non_linear_slider);
     }
     else if(auto* const tickmarks = qobject_cast<sight::ui::qt::widget::tickmarks_slider*>(widget);
             tickmarks != nullptr)
@@ -2774,124 +2870,128 @@ void settings::block_signals(bool _block)
 
 //------------------------------------------------------------------------------
 
-void settings::update_min(const double _min, const std::string& _key)
+void settings::update_bounds(const std::string& _key)
 {
-    QObject* child = this->get_param_widget(_key);
-
-    if(qobject_cast<QSpinBox*>(child) != nullptr)
+    QObject* const child = this->get_param_widget(_key);
+    if(child == nullptr)
     {
-        const int count = child->property(qt_property::s_count).toInt();
-        auto* spin0     = child->property("widget#0").value<QSpinBox*>();
-        spin0->setMinimum(static_cast<int>(_min));
-
-        if(count >= 2)
-        {
-            auto* spin1 = child->property("widget#1").value<QSpinBox*>();
-            spin1->setMinimum(static_cast<int>(_min));
-        }
-
-        if(count >= 3)
-        {
-            auto* spin2 = child->property("widget#2").value<QSpinBox*>();
-            spin2->setMinimum(static_cast<int>(_min));
-        }
+        return;
     }
-    else if(qobject_cast<QDoubleSpinBox*>(child) != nullptr)
+
+    // The bounds are read with the value, whichever one was modified: a producer writes the three before emitting, so
+    // the widget never shows a new one next to an old one
+    const auto index = static_cast<std::size_t>(child->property(qt_property::s_data_index).toUInt());
+    std::optional<double> min;
+    std::optional<double> max;
+    if(const auto bound = std::as_const(m_min)[index].lock(); bound)
     {
-        const int count = child->property(qt_property::s_count).toInt();
-
-        auto* spin0 = child->property("widget#0").value<QDoubleSpinBox*>();
-        spin0->setMinimum(_min);
-
-        if(count >= 2)
-        {
-            auto* spin1 = child->property("widget#1").value<QDoubleSpinBox*>();
-            spin1->setMinimum(_min);
-        }
-
-        if(count >= 3)
-        {
-            auto* spin2 = child->property("widget#2").value<QDoubleSpinBox*>();
-            spin2->setMinimum(_min);
-        }
+        min = bound->value();
     }
-    else if(auto* slider = qobject_cast<QSlider*>(child); slider != nullptr)
+
+    if(const auto bound = std::as_const(m_max)[index].lock(); bound)
     {
-        if(const auto real = data<sight::data::real>(slider); real)
+        max = bound->value();
+    }
+
+    if(auto* slider = qobject_cast<QSlider*>(child); slider != nullptr)
+    {
+        if(data<sight::data::real>(slider))
         {
-            slider->setProperty("min", _min);
-            set_double_slider_range(slider, real->value());
+            // Applied to the slider positions by show_slider_value()
+            if(min)
+            {
+                slider->setProperty("min", *min);
+            }
+
+            if(max)
+            {
+                slider->setProperty("max", *max);
+            }
         }
         else
         {
-            slider->setMinimum(static_cast<int>(_min));
+            const QSignalBlocker blocker(slider);
+            slider->setMinimum(min ? static_cast<int>(*min) : slider->minimum());
+            slider->setMaximum(max ? static_cast<int>(*max) : slider->maximum());
         }
+
+        show_slider_value(slider);
     }
-    else
+    else if(!show_spin_box_values(child, min, max))
     {
-        SIGHT_ERROR(get_id() << ": Widget " << std::quoted(_key) << " must be a QSlider or a QDoubleSpinBox");
+        SIGHT_ERROR(get_id() << ": Widget " << std::quoted(_key) << " must be a slider or spin box");
     }
 }
 
 //-----------------------------------------------------------------------------
 
-void settings::update_max(const double _max, const std::string& _key)
+bool settings::show_spin_box_values(QObject* _widget, std::optional<double> _min, std::optional<double> _max)
 {
-    QObject* child = this->get_param_widget(_key);
-
-    if(qobject_cast<QSpinBox*>(child) != nullptr)
+    if(qobject_cast<QSpinBox*>(_widget) == nullptr && qobject_cast<QDoubleSpinBox*>(_widget) == nullptr)
     {
-        const int count = child->property(qt_property::s_count).toInt();
-        auto* spin0     = child->property("widget#0").value<QSpinBox*>();
-        spin0->setMaximum(static_cast<int>(_max));
-
-        if(count >= 2)
-        {
-            auto* spin1 = child->property("widget#1").value<QSpinBox*>();
-            spin1->setMaximum(static_cast<int>(_max));
-        }
-
-        if(count >= 3)
-        {
-            auto* spin2 = child->property("widget#2").value<QSpinBox*>();
-            spin2->setMaximum(static_cast<int>(_max));
-        }
+        return false;
     }
-    else if(qobject_cast<QDoubleSpinBox*>(child) != nullptr)
-    {
-        const int count = child->property(qt_property::s_count).toInt();
 
-        auto* spin0 = child->property("widget#0").value<QDoubleSpinBox*>();
-        spin0->setMaximum(_max);
+    // Shows each value of the data in its spin box, brought back within the bounds, then writes a value it corrected
+    const auto show = [&]<class DATATYPE>(const sight::csptr<DATATYPE>& _data)
+                      {
+                          if(!_data)
+                          {
+                              return;
+                          }
 
-        if(count >= 2)
-        {
-            auto* spin1 = child->property("widget#1").value<QDoubleSpinBox*>();
-            spin1->setMaximum(_max);
-        }
+                          auto value          = _data->value();
+                          bool corrected      = false;
+                          const auto show_one =
+                              [&](auto& _component, std::size_t _index)
+                              {
+                                  using component_t = std::remove_cvref_t<decltype(_component)>;
+                                  using spin_t      = std::conditional_t<std::is_integral_v<component_t>, QSpinBox,
+                                                                         QDoubleSpinBox>;
+                                  using spin_value_t = decltype(std::declval<spin_t>().value());
 
-        if(count >= 3)
-        {
-            auto* spin2 = child->property("widget#2").value<QDoubleSpinBox*>();
-            spin2->setMaximum(_max);
-        }
-    }
-    else if(auto* slider = qobject_cast<QSlider*>(child); slider != nullptr)
-    {
-        if(const auto real = data<sight::data::real>(slider); real)
-        {
-            slider->setProperty("max", _max);
-            set_double_slider_range(slider, real->value());
-        }
-        else
-        {
-            slider->setMaximum(static_cast<int>(_max));
-        }
-    }
-    else
-    {
-        SIGHT_ERROR(get_id() << ": Widget " << std::quoted(_key) << " must be a slider or spin box");
-    }
+                                  const auto property = QStringLiteral("widget#%1").arg(_index).toLatin1();
+                                  auto* const spin    = _widget->property(property.constData()).value<spin_t*>();
+
+                                  // Shown without the spin box signals, which would write the data again
+                                  const QSignalBlocker blocker(spin);
+                                  spin->setMinimum(_min ? static_cast<spin_value_t>(*_min) : spin->minimum());
+                                  spin->setMaximum(_max ? static_cast<spin_value_t>(*_max) : spin->maximum());
+
+                                  const auto shown = std::min(
+                                      std::max(_component, static_cast<component_t>(spin->minimum())),
+                                      static_cast<component_t>(spin->maximum())
+                                  );
+                                  corrected  = corrected || shown != _component;
+                                  _component = shown;
+                                  spin->setValue(static_cast<spin_value_t>(shown));
+                              };
+
+                          if constexpr(std::is_arithmetic_v<decltype(value)>)
+                          {
+                              show_one(value, 0);
+                          }
+                          else
+                          {
+                              for(std::size_t index = 0 ; index < value.size() ; ++index)
+                              {
+                                  show_one(value[index], index);
+                              }
+                          }
+
+                          if(corrected)
+                          {
+                              this->write_correction<DATATYPE>(_widget, value);
+                          }
+                      };
+
+    show(data<sight::data::integer>(_widget));
+    show(data<sight::data::real>(_widget));
+    show(data<sight::data::ivec2>(_widget));
+    show(data<sight::data::ivec3>(_widget));
+    show(data<sight::data::dvec2>(_widget));
+    show(data<sight::data::dvec3>(_widget));
+    return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -2928,10 +3028,6 @@ void settings::set_double_slider_range(QSlider* _slider, double _current_value)
     if(_current_value <= min)
     {
         _slider->setValue(0);
-
-        // qt does not emit the signal if the value does not change, we have to force qt signal to update the displayed
-        // value and emit 'doubleChanged' signal
-        Q_EMIT _slider->valueChanged(0);
     }
     else if(_current_value > max)
     {
@@ -3110,31 +3206,16 @@ void settings::set_parameter<sight::data::string>(const std::string& _val, std::
 
     if(combobox != nullptr)
     {
-        // Find first in text
-        auto res = combobox->findText(QString::fromStdString(_val));
-        if(res == -1)
-        {
-            // fallback, try to find in optional data.
-            res = combobox->findData(QString::fromStdString(_val));
-        }
-
-        if(res >= 0)
-        {
-            combobox->setCurrentIndex(res);
-        }
-        else
-        {
-            SIGHT_WARN(
-                get_id() << "value " << std::quoted(_val) << "doesn't exist for parameter " << std::quoted(
-                    _key
-                ) << "."
-            );
-        }
+        show_combobox_value(combobox, false);
+        SIGHT_WARN_IF(
+            get_id() << ": value " << std::quoted(_val) << " is not a choice of " << std::quoted(_key) << ".",
+            combobox->currentIndex() < 0 && combobox->count() > 0
+        );
     }
     else if(auto* non_linear_slider = qobject_cast<sight::ui::qt::widget::non_linear_slider*>(widget);
             non_linear_slider != nullptr)
     {
-        non_linear_slider->set_value(std::stoi(_val));
+        show_enum_slider_value(non_linear_slider);
     }
     else if(auto* button_group = qobject_cast<QButtonGroup*>(widget);
             button_group != nullptr)
@@ -3187,26 +3268,14 @@ void settings::set_parameter<sight::data::integer>(const std::int64_t& _val, std
     const auto widget_use_joystick = m_widget_joysticks.contains(_key);
 
     const auto val = static_cast<int>(_val);
-    if(auto* spinbox = qobject_cast<QSpinBox*>(widget); spinbox != nullptr)
+    if(qobject_cast<QSpinBox*>(widget) != nullptr || qobject_cast<QSlider*>(widget) != nullptr)
     {
-        spinbox->setValue(val);
-    }
-    else if(auto* slider = qobject_cast<QSlider*>(widget); slider != nullptr)
-    {
-        slider->setValue(val);
+        update_bounds(_key);
     }
     else if(auto* non_linear_slider = qobject_cast<sight::ui::qt::widget::non_linear_slider*>(widget);
             non_linear_slider != nullptr)
     {
-        if(non_linear_slider->property(qt_property::s_use_index).toBool())
-        {
-            non_linear_slider->set_index(static_cast<std::size_t>(val));
-        }
-        else
-        {
-            // If the slider is not using indices, set the value directly
-            non_linear_slider->set_value(val);
-        }
+        show_enum_slider_value(non_linear_slider);
     }
     else if(auto* tickmarks_widget = qobject_cast<sight::ui::qt::widget::tickmarks_slider*>(widget);
             tickmarks_widget != nullptr)
@@ -3215,15 +3284,7 @@ void settings::set_parameter<sight::data::integer>(const std::int64_t& _val, std
     }
     else if(auto* combobox = qobject_cast<QComboBox*>(widget); combobox != nullptr)
     {
-        if(combobox->property(qt_property::s_use_index).toBool())
-        {
-            this->set_combobox_index(combobox, _val);
-        }
-        else
-        {
-            // If the slider is not using indices, set the value directly
-            combobox->setCurrentText(QString::number(val));
-        }
+        show_combobox_value(combobox, false);
     }
     else if(auto* button_group = qobject_cast<QButtonGroup*>(widget); button_group != nullptr)
     {
@@ -3265,19 +3326,10 @@ void settings::refresh_button_selection(std::size_t _index, const std::string& _
 //------------------------------------------------------------------------------
 
 template<>
-void settings::set_parameter<sight::data::ivec2>(const sight::data::ivec2::array_t& _val, std::string _key)
+void settings::set_parameter<sight::data::ivec2>(const sight::data::ivec2::array_t& /*_val*/, std::string _key)
 {
     this->block_signals(true);
-    QObject* widget = this->get_param_widget(_key);
-
-    if(widget != nullptr)
-    {
-        auto* spin0 = widget->property("widget#0").value<QSpinBox*>();
-        auto* spin1 = widget->property("widget#1").value<QSpinBox*>();
-
-        spin0->setValue(static_cast<int>(_val[0]));
-        spin1->setValue(static_cast<int>(_val[1]));
-    }
+    update_bounds(_key);
 
     this->block_signals(false);
 }
@@ -3285,21 +3337,10 @@ void settings::set_parameter<sight::data::ivec2>(const sight::data::ivec2::array
 //------------------------------------------------------------------------------
 
 template<>
-void settings::set_parameter<sight::data::ivec3>(const sight::data::ivec3::array_t& _val, std::string _key)
+void settings::set_parameter<sight::data::ivec3>(const sight::data::ivec3::array_t& /*_val*/, std::string _key)
 {
     this->block_signals(true);
-    QObject* widget = this->get_param_widget(_key);
-
-    if(widget != nullptr)
-    {
-        auto* spin0 = widget->property("widget#0").value<QSpinBox*>();
-        auto* spin1 = widget->property("widget#1").value<QSpinBox*>();
-        auto* spin2 = widget->property("widget#2").value<QSpinBox*>();
-
-        spin0->setValue(static_cast<int>(_val[0]));
-        spin1->setValue(static_cast<int>(_val[1]));
-        spin2->setValue(static_cast<int>(_val[2]));
-    }
+    update_bounds(_key);
 
     this->block_signals(false);
 }
@@ -3307,34 +3348,20 @@ void settings::set_parameter<sight::data::ivec3>(const sight::data::ivec3::array
 //------------------------------------------------------------------------------
 
 template<>
-void settings::set_parameter<sight::data::real>(const double& _val, std::string _key)
+void settings::set_parameter<sight::data::real>(const double& /*_val*/, std::string _key)
 {
     this->block_signals(true);
-    QObject* child = this->get_param_widget(_key);
+    update_bounds(_key);
+    this->block_signals(false);
+}
 
-    if(auto* spinbox = qobject_cast<QDoubleSpinBox*>(child); spinbox != nullptr)
-    {
-        spinbox->setValue(_val);
-        update_data<sight::data::real>(spinbox, _val);
-    }
-    else if(auto* slider = qobject_cast<QSlider*>(child); slider != nullptr)
-    {
-        const double min         = slider->property("min").toDouble();
-        const double max         = slider->property("max").toDouble();
-        const double value_range = max - min;
-        const int slider_val     = static_cast<int>(std::round(
-                                                        ((std::max(
-                                                              _val,
-                                                              min
-                                                          ) - min) / value_range)
-                                                        * static_cast<double>(slider->maximum())
-        ));
-        slider->setValue(slider_val);
-    }
-    else
-    {
-        SIGHT_ERROR(get_id() << ": Widget " << std::quoted(_key) << " must be a QSlider or a QDoubleSpinBox");
-    }
+//------------------------------------------------------------------------------
+
+template<>
+void settings::set_parameter<sight::data::dvec2>(const sight::data::dvec2::array_t& /*_val*/, std::string _key)
+{
+    this->block_signals(true);
+    update_bounds(_key);
 
     this->block_signals(false);
 }
@@ -3342,41 +3369,10 @@ void settings::set_parameter<sight::data::real>(const double& _val, std::string 
 //------------------------------------------------------------------------------
 
 template<>
-void settings::set_parameter<sight::data::dvec2>(const sight::data::dvec2::array_t& _val, std::string _key)
+void settings::set_parameter<sight::data::dvec3>(const sight::data::dvec3::array_t& /*_val*/, std::string _key)
 {
     this->block_signals(true);
-    QObject* widget = this->get_param_widget(_key);
-
-    if(widget != nullptr)
-    {
-        auto* spin0 = widget->property("widget#0").value<QDoubleSpinBox*>();
-        auto* spin1 = widget->property("widget#1").value<QDoubleSpinBox*>();
-
-        spin0->setValue(_val[0]);
-        spin1->setValue(_val[1]);
-    }
-
-    this->block_signals(false);
-}
-
-//------------------------------------------------------------------------------
-
-template<>
-void settings::set_parameter<sight::data::dvec3>(const sight::data::dvec3::array_t& _val, std::string _key)
-{
-    this->block_signals(true);
-    QObject* widget = this->get_param_widget(_key);
-
-    if(widget != nullptr)
-    {
-        auto* spin0 = widget->property("widget#0").value<QDoubleSpinBox*>();
-        auto* spin1 = widget->property("widget#1").value<QDoubleSpinBox*>();
-        auto* spin2 = widget->property("widget#2").value<QDoubleSpinBox*>();
-
-        spin0->setValue(_val[0]);
-        spin1->setValue(_val[1]);
-        spin2->setValue(_val[2]);
-    }
+    update_bounds(_key);
 
     this->block_signals(false);
 }
@@ -3440,6 +3436,17 @@ void settings::update_data(const QObject* _widget, const SUBTYPE& _val)
             obj->async_emit(this, data::signals::MODIFIED);
         }
     }
+}
+
+//------------------------------------------------------------------------------
+
+template<class DATATYPE, class SUBTYPE>
+requires std::derived_from<DATATYPE, sight::data::generic<SUBTYPE> >
+void settings::write_correction(const QObject* _widget, const SUBTYPE& _value)
+{
+    // A correction changes the data: it is notified even while the widgets are refreshed from the data
+    const QScopedValueRollback unblocked(m_block_signals, false);
+    update_data<DATATYPE>(_widget, _value);
 }
 
 //-----------------------------------------------------------------------------

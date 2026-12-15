@@ -28,6 +28,7 @@
 #include <data/string.hpp>
 
 #include <ui/__/editor.hpp>
+#include <ui/qt/widget/non_linear_slider.hpp>
 #include <ui/qt/widget/switch_button.hpp>
 #include <ui/qt/widget/tickmarks_slider.hpp>
 
@@ -40,6 +41,10 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSlider>
+
+#include <functional>
+#include <map>
+#include <optional>
 
 namespace sight::module::ui::qt
 {
@@ -153,6 +158,43 @@ namespace sight::module::ui::qt
  *
  * Literal values are read when the service starts. Bound \c sight::data::string and \c sight::data::real objects are
  * also observed: changing them and emitting \c sight::data::signals::MODIFIED refreshes the corresponding widget.
+ *
+ * @subsection Bounds Values and bounds
+ * A slider or a spin box always shows a value between its \b min and \b max. When its data is modified, the widget
+ * only shows the new value: it does not write the data again. The only exception is a value outside the bounds: the
+ * widget brings it back to the nearest bound, writes it in the data and emits \c MODIFIED, as if a user had moved it.
+ *
+ * @code{.cpp}
+       // Bounds 0-50: the widget shows 50, and the data becomes 50 and is notified
+       gain->set_value(80);
+       gain->async_emit(sight::data::signals::MODIFIED);
+   @endcode
+ *
+ * Each time the min, the max or the value is modified, the widget reads all three again. A producer that changes the
+ * bounds and the value together, a device for instance, writes the three before emitting anything: the widget then
+ * never sees the new value with the old bounds, and corrects nothing.
+ *
+ * @code{.cpp}
+       // Bounds 0-50 become 60-100 with the value 80: nothing is corrected
+       min->set_value(60.);
+       max->set_value(100.);
+       gain->set_value(80);
+       min->async_emit(sight::data::signals::MODIFIED);
+       max->async_emit(sight::data::signals::MODIFIED);
+       gain->async_emit(sight::data::signals::MODIFIED);
+   @endcode
+ *
+ * Writing and emitting them one at a time instead can show the value with an old bound, and write that bound in the
+ * data.
+ *
+ * A comboslider follows the same rule with its choices: the value and the choices are read together, and a value
+ * that is no longer among the choices is replaced by the nearest one, written and notified.
+ *
+ * @code{.cpp}
+       // Choices 25;50;90 become 37;70;105 with the value 90 left alone: the data becomes 105 and is notified
+       choices->set_value("37;70;105");
+       choices->async_emit(sight::data::signals::MODIFIED);
+   @endcode
  *
  * Combobox selection depends on the bound data type and \c use_index:
  * - For \c sight::data::integer with \c use_index="true" or no \c use_index attribute, the data is the zero-based
@@ -491,20 +533,88 @@ private:
     void update_range(const std::string& _options, const std::string& _key);
 
     /**
-     * @brief Synchronizes an integer combobox using indices, correcting invalid indices to zero for non-empty lists.
+     * @brief Shows an index in an integer combobox using indices, without writing its data.
      * @param _combobox Combobox bound to an integer with use_index enabled.
      * @param _value Requested index, checked before conversion to int.
-     * @note Corrections emit MODIFIED on the bound data, even while ordinary widget signals are blocked.
+     * @return the index shown instead, 0, when the requested one is out of a non-empty list
      */
-    void set_combobox_index(QComboBox* _combobox, std::int64_t _value);
+    [[nodiscard]] static std::optional<std::int64_t> set_combobox_index(QComboBox* _combobox, std::int64_t _value);
+
+    /**
+     * @brief Writes a value a widget corrected its data to, and notifies it, as a user edit would.
+     *
+     * It is notified even while the widgets are refreshed from their data.
+     *
+     * @param _widget the widget of the data
+     * @param _value the corrected value
+     */
+    template<class DATATYPE, class SUBTYPE = DATATYPE::value_t>
+    requires std::derived_from<DATATYPE, sight::data::generic<SUBTYPE> >
+    void write_correction(const QObject* _widget, const SUBTYPE& _value);
+
+    /**
+     * @brief Shows the value of the data of a combobox and refreshes the items depending on it.
+     *
+     * A value that is not among the choices shows none. The data is not written, except an index corrected to the
+     * choices, notified, and -1 when the choices changed to none.
+     *
+     * @param _combobox the combobox, with its choices
+     * @param _choices_changed whether the choices were just rebuilt
+     */
+    void show_combobox_value(QComboBox* _combobox, bool _choices_changed);
+
+    /**
+     * @brief Shows the value of the data of a slider and refreshes its labels.
+     *
+     * A value outside the bounds is brought back to the nearest bound, which is written in the data and notified.
+     * Otherwise nothing is written.
+     *
+     * @param _slider an integer or real slider
+     */
+    void show_slider_value(QSlider* _slider);
+
+    /**
+     * @brief Shows the choices and the value of the data of a comboslider, and refreshes its labels.
+     *
+     * The choices and the value are read together, whichever one was modified. A value that is not among the choices
+     * is replaced by the nearest one, and an index out of them by the first one: it is written in the data and
+     * notified. Otherwise nothing is written.
+     *
+     * @param _slider a comboslider
+     */
+    void show_enum_slider_value(sight::ui::qt::widget::non_linear_slider* _slider);
+
+    /// Refreshes the items depending on a widget, without the widget signals that write its data.
+    void refresh_dependents(const QObject* _widget);
 
     /// @}
 
-    /// Updates the minimum value of the widget associated with the given key.
-    void update_min(double _min, const std::string& _key);
+    /**
+     * @brief Applies the min and max data of an item to its widget, then shows the value of its data.
+     *
+     * The bounds are read with the value, whichever one was modified, so the widget never checks a new value against an
+     * old bound. A value outside the bounds is then brought back to the nearest bound, as show_slider_value() does.
+     *
+     * @param _key the key of the item
+     */
+    void update_bounds(const std::string& _key);
 
-    /// Updates the maximum value of the widget associated with the given key.
-    void update_max(double _max, const std::string& _key);
+    /**
+     * @brief Shows the values of the data of a spin box group, within new bounds if given.
+     *
+     * A value outside the bounds is brought back to the nearest bound, which is written in the data and notified.
+     * Otherwise nothing is written.
+     *
+     * @param _widget any spin box of the group
+     * @param _min the new minimum, or none to keep it
+     * @param _max the new maximum, or none to keep it
+     * @return false if the widget is not a spin box
+     */
+    bool show_spin_box_values(
+        QObject* _widget,
+        std::optional<double> _min,
+        std::optional<double> _max
+    );
 
     /// Updates the values of tickmarks widgets
     void update_tickmarks(
@@ -562,6 +672,9 @@ private:
     /// a parameter with a given key (when enabling/disabling, etc.).
     /// This vector is cleared upon stopping().
     std::vector<QPointer<QWidget> > m_param_boxes;
+
+    /// Refreshes the state of each item depending on a widget, by widget. Cleared upon stopping().
+    std::multimap<const QObject*, std::function<void()> > m_dependents;
 
     /// Used when we bind widgets to data
     data::ptr_vector<data::object, data::access::inout> m_settings {this, "item.data"};
