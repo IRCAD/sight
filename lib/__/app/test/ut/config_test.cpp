@@ -1843,7 +1843,7 @@ TEST_SUITE("sight::app::config")
             CHECK_EQ(std::int64_t(10), *srv->m_threshold);
             CHECK_EQ(std::string("hello"), *srv->m_label);
 
-            // Groups, indexed by the rank of the repeated <tracker> tag
+            // Groups, indexed across repeated <config> parents
             REQUIRE_EQ(std::size_t(2), srv->m_tracker_ip.size());
             CHECK_EQ(std::string("127.0.0.1"), *srv->m_tracker_ip[0]);
             CHECK_EQ(std::string("192.168.0.1"), *srv->m_tracker_ip[1]);

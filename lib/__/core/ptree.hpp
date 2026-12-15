@@ -93,7 +93,7 @@ struct flat_entry
     /// Dotted path built from the tag names and the attribute name, e.g. "config.tracker.ip"
     std::string key;
     std::string value;
-    /// Rank of the innermost tag among its homonym siblings, used to resolve groups
+    /// Rank of the innermost tag among all tags with the same path, used to resolve groups
     std::size_t index {0};
 };
 
@@ -102,6 +102,7 @@ struct flat_entry
  *
  * `<config threshold="1"><tracker ip="a"/><tracker ip="b"/></config>` yields
  * `{"config.threshold", "1", 0}`, `{"config.tracker.ip", "a", 0}` and `{"config.tracker.ip", "b", 1}`.
+ * The rank counts all occurrences of the same tag path in depth-first order, including tags without attributes.
  *
  * @param _tree tree to flatten
  * @param _reserved tag names to skip, only considered at the first level

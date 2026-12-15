@@ -21,7 +21,11 @@
 
 #include <core/ptree.hpp>
 
+#include <boost/property_tree/xml_parser.hpp>
+
 #include <doctest/doctest.h>
+
+#include <sstream>
 
 TEST_SUITE("sight::core::ptree")
 {
@@ -103,6 +107,33 @@ TEST_SUITE("sight::core::ptree")
             value = sight::core::ptree::get_and_deprecate(config, "test.new", "test.miss", "X.Y", 0);
             CHECK_EQ(0, value);
         }
+    }
+
+    TEST_CASE("flatten_repeated_nested_tags")
+    {
+        std::istringstream xml(
+            "<root>"
+            "<item name=\"first\"><item visible=\"a\"/><item optional=\"true\"/></item>"
+            "<item name=\"second\"><item/><item visible=\"b\" optional=\"true\"/></item>"
+            "</root>"
+        );
+        boost::property_tree::ptree tree;
+        boost::property_tree::read_xml(xml, tree);
+
+        const auto entries = sight::core::ptree::flatten(tree);
+        REQUIRE_EQ(entries.size(), 6);
+        CHECK_EQ(entries[0].key, "root.item.name");
+        CHECK_EQ(entries[0].index, 0);
+        CHECK_EQ(entries[1].key, "root.item.item.visible");
+        CHECK_EQ(entries[1].index, 0);
+        CHECK_EQ(entries[2].key, "root.item.item.optional");
+        CHECK_EQ(entries[2].index, 1);
+        CHECK_EQ(entries[3].key, "root.item.name");
+        CHECK_EQ(entries[3].index, 1);
+        CHECK_EQ(entries[4].key, "root.item.item.visible");
+        CHECK_EQ(entries[4].index, 3);
+        CHECK_EQ(entries[5].key, "root.item.item.optional");
+        CHECK_EQ(entries[5].index, 3);
     }
 
     TEST_CASE("merge")

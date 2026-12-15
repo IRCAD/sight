@@ -114,6 +114,67 @@ static constexpr std::string_view S_BUTTON_WITH_BORDER    = "border : 1px solid 
 
 //------------------------------------------------------------------------------
 
+/// An item is enabled when both its "enabled" attribute and its dependency allow it (unset means allowed); its
+/// label and reset button follow, the reset button staying disabled while the item is read-only.
+static void apply_item_enabled(QWidget* _box)
+{
+    using qt_property = settings::qt_property;
+    const auto allows = [_box](const char* _name)
+                        {
+                            const auto value = _box->property(_name);
+                            return !value.isValid() || value.toBool();
+                        };
+    const bool enabled = allows(qt_property::s_item_enabled) && allows(qt_property::s_depends_enabled);
+
+    _box->setEnabled(enabled);
+    if(auto* label = _box->property(qt_property::s_label).value<QWidget*>())
+    {
+        label->setEnabled(enabled);
+    }
+
+    if(auto* reset = _box->property("reset_button").value<QPushButton*>())
+    {
+        reset->setEnabled(enabled && !_box->property(qt_property::s_read_only).toBool());
+    }
+}
+
+//------------------------------------------------------------------------------
+
+static void set_depends_enabled(QWidget* _box, bool _enabled)
+{
+    _box->setProperty(settings::qt_property::s_depends_enabled, _enabled);
+    apply_item_enabled(_box);
+}
+
+//------------------------------------------------------------------------------
+
+/// Checks only _selected in the group, or no button when it is null or hidden, without emitting a selection.
+/// Returns whether a button is checked.
+static bool select_button(QButtonGroup* _group, QAbstractButton* _selected, bool _joystick)
+{
+    if(_selected != nullptr && _selected->isHidden())
+    {
+        _selected = nullptr;
+    }
+
+    // An exclusive group cannot uncheck its last checked button
+    _group->setExclusive(false);
+    for(auto* button : _group->buttons())
+    {
+        button->setChecked(button == _selected);
+        if(_joystick)
+        {
+            const auto style = button == _selected ? S_BUTTON_WITH_BORDER : S_BUTTON_WITHOUT_BORDER;
+            button->setStyleSheet(QString::fromLatin1(style.data(), static_cast<qsizetype>(style.size())));
+        }
+    }
+
+    _group->setExclusive(true);
+    return _selected != nullptr;
+}
+
+//------------------------------------------------------------------------------
+
 inline static void set_minimum_size(QWidget* _widget, const settings::param_widget& _params)
 {
     if(_params.min_width.has_value())
@@ -227,6 +288,19 @@ void settings::starting()
     // This set keeps tracks of the ones we add, and triggers and assert if it already exists.
     [[maybe_unused]] std::set<std::string> keys;
 
+    // Indexed like the "item.*" data: the key and the form row of each item.
+    std::vector<std::string> item_keys;
+    std::vector<QLayout*> item_rows;
+
+    // Indexed like the "item.item.*" data, i.e. by the rank of the nested <item> tag in the whole configuration:
+    // the button and the item index of each buttonBar button, nothing for other nested tags.
+    struct bar_button
+    {
+        QToolButton* button;
+        std::size_t item;
+    };
+    std::vector<std::optional<bar_button> > bar_buttons;
+
     // Create widgets
     for(std::size_t data_index = 0 ; const auto& param : boost::make_iterator_range(item_cfg.equal_range("item")))
     {
@@ -298,6 +372,8 @@ void settings::starting()
 
         auto* const row_layout = new QHBoxLayout;
         row_layout->setContentsMargins(0, 0, 0, 0);
+        item_keys.push_back(widget.key);
+        item_rows.push_back(row_layout);
 
         if(orientation == Qt::Vertical)
         {
@@ -312,6 +388,7 @@ void settings::starting()
         if(!widget.name.empty())
         {
             auto* const parameter_label = new QLabel(QString::fromStdString(widget.name));
+            param_box->setProperty(qt_property::s_label, QVariant::fromValue<QWidget*>(parameter_label));
             parameter_label->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::MinimumExpanding);
             parameter_label->setWordWrap(true);
             parameter_label->setAlignment(Qt::AlignCenter);
@@ -555,19 +632,27 @@ void settings::starting()
                 row_layout->addWidget(reset);
             }
         }
+
+        // Every nested <item> takes a rank, so that the ranks match those of the "item.item.*" data
+        const bool button_bar = cfg.get<std::string>("<xmlattr>.widget", "") == "buttonBar";
+        for(const auto& child : boost::make_iterator_range(cfg.equal_range("item")))
+        {
+            std::optional<bar_button> button;
+            if(button_bar)
+            {
+                const auto value  = child.second.get<std::string>("<xmlattr>.value");
+                auto* tool_button = param_box->findChild<QToolButton*>(widget_name(widget.key, value));
+                SIGHT_ASSERT("Missing button for " << std::quoted(value), tool_button != nullptr);
+                button = bar_button {.button = tool_button, .item = widget.data_index};
+            }
+
+            bar_buttons.push_back(button);
+        }
     }
 
     for(std::size_t data_index = 0 ; const auto& param : boost::make_iterator_range(item_cfg.equal_range("item")))
     {
         const service::config_t& cfg = param.second;
-
-        std::string key;
-
-        sight::data::mt::locked_ptr<sight::data::object> lock;
-        sight::data::object::sptr obj;
-        lock = m_settings[data_index].lock();
-        obj  = lock.get_shared();
-        key  = item_key(cfg, *obj);
 
         const std::string depends       = cfg.get<std::string>("<xmlattr>.depends", "");
         const std::string depends_value = cfg.get<std::string>("<xmlattr>.depends_value", "");
@@ -577,21 +662,9 @@ void settings::starting()
         {
             auto* const depends_widget = get_param_widget(depends);
 
-            // Note: we disable the QGroupBox containing the widget**s** instead of individual ones, because
+            // Note: we disable the box containing the widget**s** instead of individual ones, because
             // some parameter create several widgets (3 spinboxes, etc.)
-            const auto widget_container_it = std::ranges::find_if(
-                m_param_boxes,
-                [qt_key = widget_name(key, "box")](const QWidget* const _w)
-                {
-                    return _w->objectName() == qt_key;
-                });
-
-            SIGHT_ASSERT(
-                get_id() << ": unknown parameter " << std::quoted(key) << ".",
-                widget_container_it != m_param_boxes.cend()
-            );
-
-            if(auto* const widget = qobject_cast<QWidget*>((*widget_container_it)))
+            if(QWidget* const widget = m_param_boxes[data_index])
             {
                 widget->installEventFilter(this);
                 if(depends_widget != nullptr)
@@ -638,65 +711,7 @@ void settings::starting()
         ++data_index;
     }
 
-    const auto bind_item_data =
-        [this, &item_cfg](
-            auto& _data,
-            auto&& _update,
-            settings_slot_container_t& _slots )
-        {
-            for(const auto& [index, data_ptr] : _data)
-            {
-                const auto data_lock = data_ptr->lock();
-                const auto data      = data_lock.get_shared();
-                if(!data)
-                {
-                    continue;
-                }
-
-                const service::config_t& cfg = std::next(
-                    item_cfg.equal_range("item").first,
-                    static_cast<std::int64_t>(index)
-                )->second;
-                const auto value_lock = m_settings[index].const_lock();
-                const auto value      = value_lock.get_shared();
-                const auto key        = item_key(cfg, *value);
-
-                _update(data->value(), key);
-
-                const auto slot = core::com::new_slot(
-                    [data, key, update = _update]()
-                {
-                    update(data->value(), key);
-                });
-                slot->set_worker(this->worker());
-                _slots[key] = slot;
-                const auto signal = data->template signal<data::signals::modified_t>(
-                    data::signals::MODIFIED
-                );
-                signal->connect(slot);
-            }
-        };
-    bind_item_data(
-        m_values,
-        [this](const std::string& _value, const std::string& _key){this->update_range(_value, _key);},
-        m_values_slots
-    );
-    bind_item_data(
-        m_min,
-        [this](const double _value, const std::string& _key){this->update_min(_value, _key);},
-        m_min_slots
-    );
-    bind_item_data(
-        m_max,
-        [this](const double _value, const std::string& _key){this->update_max(_value, _key);},
-        m_max_slots
-    );
-    bind_item_data(
-        m_read_only,
-        [this](const bool _value, const std::string& _key){this->update_read_only(_value, _key);},
-        m_read_only_slots
-    );
-
+    // The widgets get their parent before the attributes below show them, or each one would flash as a window.
     if(scroll_area != nullptr)
     {
         auto* main_layout = new QHBoxLayout();
@@ -708,6 +723,75 @@ void settings::starting()
     {
         qt_container->set_layout(layout);
     }
+
+    // Applies each bound attribute now, then again whenever its data is modified. _apply(value, index) gets the index
+    // of the data in its group, i.e. the item index for "item.*" and the nested <item> rank for "item.item.*".
+    const auto bind =
+        [this](auto& _data, auto _apply)
+        {
+            for(const auto& [index, data_ptr] : _data)
+            {
+                const auto data = data_ptr->lock().get_shared();
+                if(!data)
+                {
+                    continue;
+                }
+
+                _apply(data->value(), index);
+
+                const auto slot = core::com::new_slot([data, index, _apply]{_apply(data->value(), index);});
+                slot->set_worker(this->worker());
+                data->template signal<data::signals::modified_t>(data::signals::MODIFIED)->connect(slot);
+                m_attribute_slots.push_back(slot);
+            }
+        };
+
+    bind(m_values, [this, item_keys](const std::string& _v, std::size_t _i){update_range(_v, item_keys[_i]);});
+    bind(m_min, [this, item_keys](double _v, std::size_t _i){update_min(_v, item_keys[_i]);});
+    bind(m_max, [this, item_keys](double _v, std::size_t _i){update_max(_v, item_keys[_i]);});
+    bind(m_read_only, [this, item_keys](bool _v, std::size_t _i){update_read_only(_v, item_keys[_i]);});
+
+    // Hiding the form row hides the label, the widgets and the reset button, and removes the row spacing
+    bind(m_item_visible, [layout, item_rows](bool _v, std::size_t _i){layout->setRowVisible(item_rows[_i], _v);});
+    bind(
+        m_item_enabled,
+        [this](bool _v, std::size_t _i)
+        {
+            m_param_boxes[_i]->setProperty(qt_property::s_item_enabled, _v);
+            apply_item_enabled(m_param_boxes[_i]);
+        });
+
+    // A hidden button cannot stay checked: the selection is set again from the data each time a button is shown or
+    // hidden. The attributes of nested tags that are not buttonBar buttons are ignored.
+    bind(
+        m_button_visible,
+        [this, item_keys, bar_buttons](bool _v, std::size_t _i)
+        {
+            if(_i < bar_buttons.size() && bar_buttons[_i])
+            {
+                bar_buttons[_i]->button->setVisible(_v);
+                refresh_button_selection(bar_buttons[_i]->item, item_keys[bar_buttons[_i]->item]);
+            }
+        });
+    bind(
+        m_button_enabled,
+        [bar_buttons](bool _v, std::size_t _i)
+        {
+            if(_i < bar_buttons.size() && bar_buttons[_i])
+            {
+                bar_buttons[_i]->button->setEnabled(_v);
+            }
+        });
+    bind(
+        m_button_label,
+        [bar_buttons](const std::string& _v, std::size_t _i)
+        {
+            if(_i < bar_buttons.size() && bar_buttons[_i])
+            {
+                bar_buttons[_i]->button->setText(QString::fromStdString(_v));
+                bar_buttons[_i]->button->setToolTip(QString::fromStdString(_v));
+            }
+        });
 
     this->start_listening_joystick();
 
@@ -728,10 +812,7 @@ void settings::stopping()
     this->stop_listening_joystick();
 
     m_settings_slots.clear();
-    m_values_slots.clear();
-    m_min_slots.clear();
-    m_max_slots.clear();
-    m_read_only_slots.clear();
+    m_attribute_slots.clear();
     m_param_boxes.clear(); // Avoid keeping dangling pointers
 
     // The container is deleted later, from the event loop: until then, its widgets must not reach this service,
@@ -784,15 +865,15 @@ void settings::on_depends_changed(QCheckBox* _check_box, QWidget* _widget, bool 
 {
     if(!_check_box->isEnabled())
     {
-        _widget->setDisabled(true);
+        set_depends_enabled(_widget, false);
     }
     else if(_reverse)
     {
-        _widget->setDisabled(_check_box->checkState() != 0U);
+        set_depends_enabled(_widget, _check_box->checkState() == 0U);
     }
     else
     {
-        _widget->setEnabled(_check_box->checkState() != 0U);
+        set_depends_enabled(_widget, _check_box->checkState() != 0U);
     }
 }
 
@@ -802,15 +883,15 @@ void settings::on_depends_changed(sight::ui::qt::widget::switch_button* _switch_
 {
     if(!_switch_button->isEnabled())
     {
-        _widget->setDisabled(true);
+        set_depends_enabled(_widget, false);
     }
     else if(_reverse)
     {
-        _widget->setDisabled(_switch_button->check_state() != 0U);
+        set_depends_enabled(_widget, _switch_button->check_state() == 0U);
     }
     else
     {
-        _widget->setEnabled(_switch_button->check_state() != 0U);
+        set_depends_enabled(_widget, _switch_button->check_state() != 0U);
     }
 }
 
@@ -820,7 +901,7 @@ void settings::on_depends_changed(QComboBox* _combo_box, QWidget* _widget, const
 {
     if(!_combo_box->isEnabled())
     {
-        _widget->setDisabled(true);
+        set_depends_enabled(_widget, false);
     }
     else
     {
@@ -834,7 +915,7 @@ void settings::on_depends_changed(QComboBox* _combo_box, QWidget* _widget, const
                 boost::trim(_value);
                 return _value == current;
             });
-        _widget->setEnabled(matches != _reverse);
+        set_depends_enabled(_widget, matches != _reverse);
     }
 }
 
@@ -2882,10 +2963,8 @@ void settings::update_read_only(bool _read_only, const std::string& _key)
             spin->setReadOnly(_read_only);
         }
 
-        if(auto* reset = box->property("reset_button").value<QPushButton*>())
-        {
-            reset->setDisabled(_read_only);
-        }
+        box->setProperty(qt_property::s_read_only, _read_only);
+        apply_item_enabled(box);
     }
 }
 
@@ -3020,6 +3099,7 @@ void settings::set_parameter<sight::data::color>(const sight::data::color::array
 template<>
 void settings::set_parameter<sight::data::string>(const std::string& _val, std::string _key)
 {
+    const bool signals_were_blocked = m_block_signals;
     this->block_signals(true);
 
     QObject* widget                = this->get_param_widget(_key);
@@ -3068,30 +3148,12 @@ void settings::set_parameter<sight::data::string>(const std::string& _val, std::
                 return _b->objectName() == enum_key;
             });
 
-        SIGHT_ASSERT(
-            get_id() << ": Value " << std::quoted(_val) << " does not appear in parameter widget "
-            << std::quoted(_key),
-            button_it != buttons.cend()
-        );
-
-        (*button_it)->toggle();
-        if(widget_use_joystick)
+        auto* const selected = button_it == buttons.cend() ? nullptr : *button_it;
+        if(!select_button(button_group, selected, widget_use_joystick))
         {
-            for(const auto& b : buttons)
-            {
-                b->setStyleSheet(
-                    QString::fromLatin1(
-                        S_BUTTON_WITHOUT_BORDER.data(),
-                        S_BUTTON_WITHOUT_BORDER.size()
-                    )
-                );
-            }
-
-            (*button_it)->setStyleSheet(
-                QString::fromLatin1(
-                    S_BUTTON_WITH_BORDER.data(),
-                    S_BUTTON_WITH_BORDER.size()
-                )
+            SIGHT_WARN(
+                get_id() << ": Value " << std::quoted(_val) << " has no visible button for "
+                << std::quoted(_key)
             );
         }
     }
@@ -3110,7 +3172,7 @@ void settings::set_parameter<sight::data::string>(const std::string& _val, std::
         SIGHT_ERROR("Unknown widget type in set_parameter callback");
     }
 
-    this->block_signals(false);
+    this->block_signals(signals_were_blocked);
 }
 
 //------------------------------------------------------------------------------
@@ -3118,6 +3180,7 @@ void settings::set_parameter<sight::data::string>(const std::string& _val, std::
 template<>
 void settings::set_parameter<sight::data::integer>(const std::int64_t& _val, std::string _key)
 {
+    const bool signals_were_blocked = m_block_signals;
     this->block_signals(true);
     QObject* widget                = this->get_param_widget(_key);
     const auto widget_use_joystick = m_widget_joysticks.contains(_key);
@@ -3173,35 +3236,29 @@ void settings::set_parameter<sight::data::integer>(const std::int64_t& _val, std
                 return _b->property("button_index").toInt() == button_index;
             });
 
-        SIGHT_ASSERT(
-            get_id() << ": Index " << std::quoted(std::to_string(_val)) << " does not appear in parameter widget "
-            << std::quoted(_key),
-            button_it != buttons.cend()
-        );
-
-        (*button_it)->toggle();
-        if(widget_use_joystick)
+        auto* const selected = button_it == buttons.cend() ? nullptr : *button_it;
+        if(!select_button(button_group, selected, widget_use_joystick))
         {
-            for(const auto& b : buttons)
-            {
-                b->setStyleSheet(
-                    QString::fromLatin1(
-                        S_BUTTON_WITHOUT_BORDER.data(),
-                        S_BUTTON_WITHOUT_BORDER.size()
-                    )
-                );
-            }
-
-            (*button_it)->setStyleSheet(
-                QString::fromLatin1(
-                    S_BUTTON_WITH_BORDER.data(),
-                    S_BUTTON_WITH_BORDER.size()
-                )
-            );
+            SIGHT_WARN(get_id() << ": Index " << _val << " has no visible button for " << std::quoted(_key));
         }
     }
 
-    this->block_signals(false);
+    this->block_signals(signals_were_blocked);
+}
+
+//------------------------------------------------------------------------------
+
+void settings::refresh_button_selection(std::size_t _index, const std::string& _key)
+{
+    const auto value = m_settings[_index].const_lock();
+    if(const auto string = std::dynamic_pointer_cast<const data::string>(value.get_shared()); string)
+    {
+        set_parameter<data::string>(string->value(), _key);
+    }
+    else if(const auto integer = std::dynamic_pointer_cast<const data::integer>(value.get_shared()); integer)
+    {
+        set_parameter<data::integer>(integer->value(), _key);
+    }
 }
 
 //------------------------------------------------------------------------------

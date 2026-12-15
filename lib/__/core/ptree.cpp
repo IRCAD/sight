@@ -52,11 +52,10 @@ static void flatten_rec(
     const boost::property_tree::ptree& _tree,
     const std::string& _prefix,
     const std::set<std::string, std::less<> >& _reserved,
+    std::map<std::string, std::size_t, std::less<> >& _ranks,
     std::vector<flat_entry>& _out
 )
 {
-    std::map<std::string, std::size_t, std::less<> > ranks;
-
     for(const auto& [name, child] : _tree)
     {
         if(name == "<xmlattr>" || (_prefix.empty() && _reserved.contains(name)))
@@ -64,8 +63,8 @@ static void flatten_rec(
             continue;
         }
 
-        const std::size_t index = ranks[name]++;
         const std::string key   = _prefix.empty() ? name : _prefix + "." + name;
+        const std::size_t index = _ranks[key]++;
 
         if(const auto& attributes = child.get_child_optional("<xmlattr>"); attributes.has_value())
         {
@@ -75,7 +74,7 @@ static void flatten_rec(
             }
         }
 
-        flatten_rec(child, key, _reserved, _out);
+        flatten_rec(child, key, _reserved, _ranks, _out);
     }
 }
 
@@ -87,7 +86,8 @@ std::vector<flat_entry> flatten(
 )
 {
     std::vector<flat_entry> entries;
-    flatten_rec(_tree, "", _reserved, entries);
+    std::map<std::string, std::size_t, std::less<> > ranks;
+    flatten_rec(_tree, "", _reserved, ranks, entries);
     return entries;
 }
 

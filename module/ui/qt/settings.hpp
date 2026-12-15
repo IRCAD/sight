@@ -57,6 +57,9 @@ namespace sight::module::ui::qt
  * - \b item.values [sight::data::string] (optional): tokenized values of the matching item.
  * - \b item.min [sight::data::real] (optional): minimum bound of the matching item.
  * - \b item.max [sight::data::real] (optional): maximum bound of the matching item.
+ * - \b item.visible, item.enabled [sight::data::boolean] (optional): item presentation and availability.
+ * - \b item.item.visible, item.item.enabled [sight::data::boolean] (optional): buttonBar button state.
+ * - \b item.item.label [sight::data::string] (optional): buttonBar button text.
  *
  * @section XML XML Configuration
  *
@@ -103,7 +106,8 @@ namespace sight::module::ui::qt
  * For 'string', you can choose between 'text', 'file_[read/write]', 'dir_[read/write]',
  * buttonBar widget requires additional configuration.
  *     - \b value: the enum value sent when clicking on the button.
- *     - \b label (optional, default=""): test displayed under the button.
+ *     - \b label (optional, string or data::string, default=""): text displayed under the button, and its tooltip.
+ *       A bound string is followed on MODIFIED.
  *     - \b icon: path to the icon to display.
  * For a combobox, optional child items associate a stored \b value with an \b icon resource path.
  * The value matches the part after '=' in \b values, or the displayed text when '=' is absent, not the row index.
@@ -117,6 +121,9 @@ namespace sight::module::ui::qt
  * - \b step (optional, double): positive single step for real spin boxes. Defaults to 1/100 of the range.
  * - \b read_only (optional, bool or data::boolean): prevents editing spin boxes and disables their reset button.
  *   Bound data notifications update the lock, including when the settings service is restarted.
+ * - \b visible and \b enabled (optional, bool or data::boolean, default=true): control the item and its label,
+ *   or an individual nested buttonBar item. Changes to bound booleans are observed on MODIFIED. The enabled state
+ *   also respects item dependencies. A hidden or unknown button selection leaves the data unchanged.
  * - \b reset (optional, default=true): display the reset button.
  * - \b depends (optional, string): key of the dependency.
  * - \b depends_value (optional, string): displayed value of an enum dependency; several accepted values can be
@@ -215,6 +222,12 @@ public:
         inline static const char* s_count      = "count";
         inline static const char* s_index      = "index";
         inline static const char* s_use_index  = "use_index";
+
+        // Item box state, combined by apply_item_enabled()
+        inline static const char* s_label           = "item_label";
+        inline static const char* s_item_enabled    = "item_enabled";
+        inline static const char* s_depends_enabled = "depends_enabled";
+        inline static const char* s_read_only       = "read_only";
     };
 
     template<typename T>
@@ -565,16 +578,27 @@ private:
     /// Optional editing locks associated with spin settings by their XML occurrence.
     data::ptr_vector<data::boolean, data::access::in> m_read_only {this, "item.read_only", std::nullopt};
 
+    /// Optional visibility and availability of the settings items, by their XML occurrence.
+    data::ptr_vector<data::boolean, data::access::in> m_item_visible {this, "item.visible", std::nullopt};
+    data::ptr_vector<data::boolean, data::access::in> m_item_enabled {this, "item.enabled", std::nullopt};
+
+    /// Optional visibility and availability of the buttonBar buttons, by the rank of their nested <item> tag.
+    data::ptr_vector<data::boolean, data::access::in> m_button_visible {this, "item.item.visible", std::nullopt};
+    data::ptr_vector<data::boolean, data::access::in> m_button_enabled {this, "item.item.enabled", std::nullopt};
+    data::ptr_vector<data::string, data::access::in> m_button_label {this, "item.item.label", std::nullopt};
+
     /// Updates all spin boxes and the reset button belonging to the named setting.
     void update_read_only(bool _read_only, const std::string& _key);
+
+    /// Checks the button of the current value of a buttonBar again, once its buttons were shown or hidden.
+    void refresh_button_selection(std::size_t _index, const std::string& _key);
 
     using object_modified_t         = core::com::slot<void ()>;
     using settings_slot_container_t = std::map<std::string, sight::sptr<object_modified_t> >;
     settings_slot_container_t m_settings_slots;
-    settings_slot_container_t m_values_slots;
-    settings_slot_container_t m_min_slots;
-    settings_slot_container_t m_max_slots;
-    settings_slot_container_t m_read_only_slots;
+
+    /// Slots following the data bound to item attributes (values, min, max, read_only, visible, enabled, label).
+    std::vector<sight::sptr<object_modified_t> > m_attribute_slots;
 
     struct widget_joystick
     {

@@ -618,6 +618,8 @@
                 <image target="${target_string}" />
                 <config threshold="10" label="hello">
                     <tracker ip="127.0.0.1" port="3000" />
+                </config>
+                <config>
                     <tracker ip="192.168.0.1" port="${port_ref}" />
                 </config>
                 <!-- Not a declared key, left untouched for the service itself -->
@@ -658,6 +660,8 @@
                 <image source="${source_string}" />
                 <config>
                     <tracker ip="deferred_string" optional="true" />
+                </config>
+                <config>
                     <tracker ip="127.0.0.1" />
                 </config>
             </service>
