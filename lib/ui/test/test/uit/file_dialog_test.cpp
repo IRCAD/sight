@@ -192,6 +192,54 @@ struct file_window
 
 TEST_SUITE("sight::ui::test::file_dialog")
 {
+    TEST_CASE_FIXTURE(gui_dispatch_fixture, "accepts_an_equivalent_file_selection_but_not_an_extra_file")
+    {
+        core::os::temp_dir temporary;
+        const auto requested = temporary / "requested.txt";
+        const auto selected  = temporary / "selected.txt";
+        std::ofstream(requested).put('x');
+
+        bool same_file = true;
+        SUBCASE("another path to the same file is accepted")
+        {
+            std::filesystem::create_hard_link(requested, selected);
+        }
+        SUBCASE("a different file is rejected")
+        {
+            same_file = false;
+            std::ofstream(selected).put('y');
+        }
+
+        QFileDialog dialog;
+        dialog.setOption(QFileDialog::DontUseNativeDialog);
+        dialog.setFileMode(QFileDialog::ExistingFile);
+        dialog.setDirectory(QString::fromStdU16String(temporary.path().u16string()));
+        const auto selected_text = QString::fromStdU16String(selected.u16string());
+        dialog.selectFile(selected_text);
+
+        file_dialog selection({requested}, {}, false);
+        if(same_file)
+        {
+            REQUIRE_NOTHROW(selection.prepare(dialog));
+            const auto selected_files = dialog.selectedFiles();
+            REQUIRE(selected_files.size() == 1);
+            CHECK(
+                std::filesystem::equivalent(
+                    std::filesystem::path(selected_files.front().toStdU16String()),
+                    requested
+                )
+            );
+        }
+        else
+        {
+            CHECK_THROWS_WITH_AS(
+                selection.prepare(dialog),
+                doctest::Contains("did not retain the requested path"),
+                input_failure
+            );
+        }
+    }
+
     TEST_CASE_FIXTURE(gui_dispatch_fixture, "does_not_replay_acceptance_when_the_dialog_stays_open")
     {
         core::os::temp_dir temporary;

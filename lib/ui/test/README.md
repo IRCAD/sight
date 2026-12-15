@@ -31,6 +31,8 @@ SIGHT_GUI_TEST_CASE("my_scenario")
 - **`adaptors.cpp`**: how each kind of widget is acted on once a user could reach it, through its Qt API or events
   handed to it directly, so that Qt emits what a user's action emits; Qt's own color dialog through its Qt API.
   **`file_dialog.cpp`**: the real `QFileDialog`, through its Qt API: a scenario tests the application, not Qt.
+  Selected paths are checked by filesystem identity when their spelling differs; an unsaved file requires the same
+  name in the same directory. This accepts Windows directory-case changes without accepting a different file.
   **`application_objects.cpp`**: what `data` and `service` find, by XML uid and scope.
 - **`detail/`**: the GUI gateway and dispatcher, window-level input, deadlines, the test window. Not an API.
 - **`gui_session.hpp`/`gui_session.cpp`**: what runs a `SIGHT_GUI_TEST_CASE`: the profile, the scenario thread, the

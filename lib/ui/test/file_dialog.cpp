@@ -33,11 +33,40 @@
 #include <QLineEdit>
 #include <QMessageBox>
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
 namespace sight::ui::test::detail
 {
+
+//------------------------------------------------------------------------------
+
+static bool same_path(const QString& _left, const QString& _right)
+{
+    if(_left == _right)
+    {
+        return true;
+    }
+
+    auto left  = std::filesystem::path(_left.toStdU16String());
+    auto right = std::filesystem::path(_right.toStdU16String());
+    if(!std::filesystem::exists(left) || !std::filesystem::exists(right))
+    {
+        // A save target need not exist yet, but its name and parent directory must match.
+        if(left.filename() != right.filename())
+        {
+            return false;
+        }
+
+        left  = left.parent_path();
+        right = right.parent_path();
+    }
+
+    return std::filesystem::equivalent(left, right);
+}
+
+//------------------------------------------------------------------------------
 
 file_dialog::file_dialog(std::vector<std::filesystem::path> _paths, QString _filter, bool _folder) :
     m_filter(std::move(_filter)),
@@ -67,7 +96,7 @@ file_dialog::file_dialog(std::vector<std::filesystem::path> _paths, QString _fil
         m_paths.push_back(normalized(qt_path(path)));
 
         const QString directory = normalized(qt_path(path.parent_path()));
-        if(!m_directory.isEmpty() && directory != m_directory)
+        if(!m_directory.isEmpty() && !same_path(directory, m_directory))
         {
             throw std::invalid_argument("the files chosen at once must be in one folder");
         }
@@ -95,8 +124,7 @@ bool file_dialog::selects_requested(const QFileDialog& _dialog) const
         selected.push_back(normalized(file));
     }
 
-    selected.sort();
-    return selected == m_paths;
+    return std::ranges::is_permutation(selected, m_paths, same_path);
 }
 
 //------------------------------------------------------------------------------
@@ -171,7 +199,7 @@ void file_dialog::prepare(QWidget& _modal)
     close_completion(*edit);
 
     // From its folder: the dialog then writes the name of the file it selects, which still means that file.
-    if(normalized(dialog.directory().absolutePath()) != m_directory)
+    if(!same_path(normalized(dialog.directory().absolutePath()), m_directory))
     {
         dialog.setDirectory(m_directory);
     }
@@ -181,7 +209,14 @@ void file_dialog::prepare(QWidget& _modal)
         edit->setText(m_text);
         if(edit.isNull() || !selects_requested(dialog))
         {
-            throw input_failure("the file dialog did not retain the requested path", false);
+            throw input_failure(
+                      "the file dialog did not retain the requested path: requested=["
+                      + m_paths.join(", ").toStdString()
+                      + "], selected=[" + dialog.selectedFiles().join(", ").toStdString()
+                      + "], directory=" + dialog.directory().absolutePath().toStdString()
+                      + ", filename field=" + (edit.isNull() ? "<destroyed>" : edit->text().toStdString()),
+                      false
+            );
         }
     }
 }
