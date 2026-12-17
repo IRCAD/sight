@@ -1,12 +1,12 @@
 sight_add_target(core TYPE LIBRARY OBJECT_LIBRARY ON)
 
 target_link_libraries(${TARGET_OBJECT_LIB} PUBLIC Boost::date_time Boost::log Boost::log_setup Boost::iostreams)
+target_link_libraries(${SIGHT_TARGET} PUBLIC Boost::date_time Boost::log Boost::log_setup Boost::iostreams)
 
 if(TARGET Boost::system)
     target_link_libraries(${TARGET_OBJECT_LIB} PUBLIC Boost::system)
+    target_link_libraries(${SIGHT_TARGET} PUBLIC Boost::system)
 endif()
-
-target_compile_definitions(${TARGET_OBJECT_LIB} PUBLIC BOOST_BIND_GLOBAL_PLACEHOLDERS)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Windows")
     target_link_libraries(${TARGET_OBJECT_LIB} PRIVATE psapi)

@@ -28,8 +28,6 @@
 #include <core/exceptionmacros.hpp>
 #include <core/type.hpp>
 
-#include <data/image.hpp>
-
 #include <stdexcept>
 #include <string>
 

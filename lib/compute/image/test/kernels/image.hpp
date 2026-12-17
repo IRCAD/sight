@@ -23,6 +23,7 @@
 
 #include <compute/image/operations.hpp>
 
+#include <data/image.hpp>
 #include <data/mt/locked_ptr.hpp>
 
 #include <algorithm>

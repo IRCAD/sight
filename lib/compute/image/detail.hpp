@@ -24,6 +24,8 @@
 #include <compute/__/resource_manager.hpp>
 #include <compute/image/operations.hpp>
 
+#include <data/image.hpp>
+
 #include <cstring>
 #include <functional>
 #include <limits>

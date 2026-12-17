@@ -13,6 +13,7 @@ else()
 endif()
 
 target_link_libraries(${SIGHT_TARGET}_obj PUBLIC io io_zip io_dicom)
+target_link_libraries(${SIGHT_TARGET} PUBLIC io io_zip io_dicom)
 
 if(BUILD_TESTING)
     add_subdirectory(test/ut)

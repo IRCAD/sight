@@ -60,7 +60,7 @@ struct allocator
 
     constexpr static void deallocate(T* _p, std::size_t _n) noexcept
     {
-    #ifdef WIN32
+    #ifdef _WIN32
         std::fill_n(((volatile char*) _p), sizeof(T) * _n, static_cast<char>(0));
     #else
         std::fill_n(static_cast<volatile char*>(_p), sizeof(T) * _n, static_cast<char>(0));
@@ -91,7 +91,7 @@ using secure_string = std::basic_string<char, std::char_traits<char>, allocator<
 
 // Zeroes the strings own memory on destruction
 template<>
-#ifdef WIN32
+#ifdef _WIN32
 constexpr sight::core::crypto::secure_string::~basic_string() noexcept
 #elif (_GLIBCXX_RELEASE >= 12)
 constexpr sight::core::crypto::secure_string::~basic_string()

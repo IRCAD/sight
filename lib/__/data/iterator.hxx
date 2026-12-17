@@ -21,8 +21,9 @@
  ***********************************************************************/
 
 // cspell:ignore NOLINTNEXTLINE
-
 #pragma once
+
+#include "core/macros.hpp"
 
 namespace sight::data
 {

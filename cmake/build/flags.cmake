@@ -121,7 +121,13 @@ add_compile_definitions("$<$<CXX_COMPILER_ID:MSVC>:_ENABLE_EXTENDED_ALIGNED_STOR
 # Warning level
 add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:C,CXX>>:/W4>")
 add_compile_options("$<$<AND:$<CXX_COMPILER_ID:MSVC>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-W4>")
-add_compile_options("$<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wconversion>")
+
+# The clang-cl frontend interprets a bare -Wall as -Weverything.
+set(wall_option -Wall)
+if(CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(wall_option "$<IF:$<COMPILE_LANGUAGE:HIP>,/clang:-Wall,-Wall>")
+endif()
+add_compile_options("$<$<CXX_COMPILER_ID:GNU,Clang>:${wall_option};-Wextra;-Wconversion>")
 
 # Disable "undefined-var-template" for Clang, because it only helps to diagnose early linking errors when some
 # specialized template are defined in another translation unit, and the "fix" would imply a lot of boilerplate code to

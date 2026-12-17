@@ -1,9 +1,12 @@
 # CPU support is always built; GPU backends are optional.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/KokkosKernels.cmake")
 install(
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/KokkosKernels.cmake" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Compilers.cmake"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/KokkosKernels.cmake"
+          "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Compilers.cmake"
           "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SyclArchitecture.cmake"
           "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConsumerKernels.cmake"
+          "${CMAKE_CURRENT_SOURCE_DIR}/cmake/HipBoostCompatibility.cmake"
+          "${CMAKE_CURRENT_SOURCE_DIR}/cmake/boost_interlocked_hip_compat.hpp"
     DESTINATION "${FWCONFIG_PACKAGE_LOCATION}/compute"
     COMPONENT dev
 )

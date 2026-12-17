@@ -1,0 +1,10 @@
+diff --git a/core/src/HIP/Kokkos_HIP_Instance.hpp b/core/src/HIP/Kokkos_HIP_Instance.hpp
+--- a/core/src/HIP/Kokkos_HIP_Instance.hpp
++++ b/core/src/HIP/Kokkos_HIP_Instance.hpp
+@@ -157,5 +157,5 @@ class HIPInternal {
+   static HostSharedPtr<HIPInternal> default_instance;
+ 
+-  static hipDeviceProp_t m_deviceProp;
++  KOKKOS_IMPL_EXPORT static hipDeviceProp_t m_deviceProp;
+ 
+   static int concurrency();

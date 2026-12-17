@@ -25,7 +25,6 @@
 #include <sight/data/config.hpp>
 
 #include "data/exception.hpp"
-#include "data/factory/new.hpp"
 #include "data/iterator.hpp"
 #include "data/object.hpp"
 

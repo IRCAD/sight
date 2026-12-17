@@ -21,10 +21,14 @@
 
 #pragma once
 
-#include <compute/image/operations.hpp>
 #include <sight/compute/image/config.hpp>
 
+#include <compute/image/operations.hpp>
+
+#include <data/image.hpp>
+
 #include <array>
+
 namespace sight::compute::image
 {
 

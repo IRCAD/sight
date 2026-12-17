@@ -343,9 +343,11 @@ endfunction()
 function(sight_compute_registration_function NAME BODY OUTPUT)
     string(
         CONCAT content
-               "#if defined(_WIN32)\n#define SIGHT_KERNEL_EXPORT __declspec(dllexport)\n"
+               "#if defined(__HIP_DEVICE_COMPILE__)\n#define SIGHT_KERNEL_EXPORT\n"
+               "#elif defined(_WIN32)\n#define SIGHT_KERNEL_EXPORT __declspec(dllexport)\n"
                "#else\n#define SIGHT_KERNEL_EXPORT __attribute__((visibility(\"default\")))\n#endif\n"
-               "extern \"C\" SIGHT_KERNEL_EXPORT void ${NAME}()\n{\n"
+               "extern \"C\" SIGHT_KERNEL_EXPORT void ${NAME}();\n\n"
+               "extern \"C\" void ${NAME}()\n{\n"
                "    [[maybe_unused]] static const bool registered = []\n    {\n${BODY}"
                "        return true;\n    }();\n}\n"
     )

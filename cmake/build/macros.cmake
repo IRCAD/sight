@@ -694,6 +694,8 @@ macro(fw_lib SIGHT_TARGET OBJECT_LIBRARY)
         )
         target_include_directories(${SIGHT_TARGET} PUBLIC $<INSTALL_INTERFACE:include>)
         target_link_libraries(${SIGHT_TARGET} PUBLIC ${TARGET_OBJECT_LIB})
+        # Preserve the object target for build-tree consumers without exporting it from the shared library.
+        set_property(TARGET ${SIGHT_TARGET} PROPERTY INTERFACE_LINK_LIBRARIES "$<BUILD_INTERFACE:${TARGET_OBJECT_LIB}>")
     else()
         add_library(
             ${SIGHT_TARGET} SHARED ${${SIGHT_TARGET}_HEADERS} ${${SIGHT_TARGET}_SOURCES} ${${SIGHT_TARGET}_RC_FILES}
@@ -1736,7 +1738,6 @@ macro(sight_create_pch_target _og)
     )
 
     target_link_libraries(${SIGHT_PCH_NAME} PUBLIC Boost::date_time Boost::iostreams Boost::log Boost::log_setup)
-    target_compile_definitions(${SIGHT_PCH_NAME} PUBLIC BOOST_BIND_GLOBAL_PLACEHOLDERS)
 
     # Glm
     target_link_libraries(${SIGHT_PCH_NAME} PRIVATE "$<$<VERSION_GREATER_EQUAL:glm_VERSION,0.9.9.8>:glm::glm>")

@@ -102,8 +102,12 @@ function(sight_compute_add_external_kernels backend compiler)
         COMMAND "${CMAKE_COMMAND}" -E true
         DEPENDEES patch
         DEPENDERS configure
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CMakeLists.txt" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Hip.cmake"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CMakeLists.txt"
+                "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Hip.cmake"
                 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Sycl.cmake"
+                "${CMAKE_SOURCE_DIR}/3rd-party/kokkos/FetchKokkos.cmake"
+                "${CMAKE_SOURCE_DIR}/3rd-party/kokkos/ApplyKokkosHipPatch.cmake"
+                "${CMAKE_SOURCE_DIR}/3rd-party/kokkos/KokkosHipDevicePropExport.patch"
                 "${CMAKE_SOURCE_DIR}/3rd-party/kokkos/SetKokkosSharedLibraryNames.cmake"
     )
     add_library(${target} SHARED IMPORTED GLOBAL)
