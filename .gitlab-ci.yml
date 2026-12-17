@@ -10,10 +10,10 @@ variables:
 
 include:
     - project: "sight/sight-gitlab"
-      ref: "b0bb6ae34a52246f6a4fa70db1b2df667ae1cebf"
+      ref: "cee20a1af7b11bc7cb4d137d1223809145fc06e1"
       file: "/.templates/deploy.yml"
     - project: "sight/sight-gitlab"
-      ref: "b0bb6ae34a52246f6a4fa70db1b2df667ae1cebf"
+      ref: "cee20a1af7b11bc7cb4d137d1223809145fc06e1"
       file: "/.templates/build.yml"
 
 lint:ubuntu-26.04:

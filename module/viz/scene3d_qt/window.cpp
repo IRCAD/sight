@@ -20,6 +20,7 @@
  *
  ***********************************************************************/
 
+// cspell:ignore GLES
 #include "module/viz/scene3d_qt/window.hpp"
 #include "module/viz/scene3d_qt/init.hpp"
 
@@ -27,6 +28,7 @@
 #include <core/profiling.hpp>
 
 #include <core/compare.hpp>
+#include <core/spy_log.hpp>
 
 #include <viz/scene3d/ogre.hpp>
 #include <viz/scene3d/utils.hpp>
@@ -37,6 +39,7 @@
 #include <OgreTextureManager.h>
 
 #include <QOpenGLFunctions>
+#include <QSurfaceFormat>
 
 namespace sight::module::viz::scene3d_qt
 {
@@ -695,6 +698,32 @@ void window::create_render_textures(int _w, int _h)
 
 void window::initializeGL()
 {
+    const auto* gl_context = context();
+    const auto format      = gl_context->format();
+    auto* gl_functions     = gl_context->functions();
+    gl_functions->initializeOpenGLFunctions();
+
+    const auto gl_string = [gl_functions](const GLenum _name)
+                           {
+                               const auto* value = gl_functions->glGetString(_name);
+                               return value == nullptr ? "unavailable" : reinterpret_cast<const char*>(value);
+                           };
+
+    SIGHT_INFO(
+        "Qt OpenGL context: " << format.majorVersion() << '.' << format.minorVersion()
+        << ", profile=" << (format.profile() == QSurfaceFormat::CoreProfile ? "core"
+                                                                            : format.profile()
+                            == QSurfaceFormat::CompatibilityProfile ? "compatibility" : "none")
+        << ", renderableType=" << (format.renderableType() == QSurfaceFormat::OpenGL ? "OpenGL"
+                                                                                     : format.renderableType()
+                                   == QSurfaceFormat::OpenGLES ? "OpenGL ES" : "default")
+    );
+    SIGHT_INFO(
+        "OpenGL driver: vendor=" << gl_string(GL_VENDOR)
+        << ", renderer=" << gl_string(GL_RENDERER)
+        << ", version=" << gl_string(GL_VERSION)
+    );
+
     m_ogre_root = sight::viz::scene3d::utils::get_ogre_root();
 
     SIGHT_ASSERT(
@@ -702,17 +731,14 @@ void window::initializeGL()
         m_ogre_root->getRenderSystem()->getName().find("GL") != std::string::npos
     );
 
-    init_resources();
+    init_resources(true);
 
     {
         // Create the dummy window that allows to set the OpenGL context in the GL3PlusRenderSystem
         // This triggers a call to  glXGetCurrentContext(), which will be set in the render system
         // Then each subsequent render target creation will use this context as reference
-        Ogre::NameValuePairList parameters;
-        parameters["currentGLContext"]  = "true";
-        parameters["externalGLControl"] = "true";
-        parameters["hidden"]            = "true";
-        m_context_switch_window         = m_ogre_root->createRenderWindow(
+        const Ogre::NameValuePairList parameters = make_gl_context_parameters(true);
+        m_context_switch_window = m_ogre_root->createRenderWindow(
             "Widget-RenderWindow_" + std::to_string(m_id),
             static_cast<unsigned int>(1),
             static_cast<unsigned int>(1),
