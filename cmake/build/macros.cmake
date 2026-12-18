@@ -1334,8 +1334,16 @@ function(find_target_dependencies TARGET TARGETS_FILTER RESULT_VAR)
     set(${RESULT_VAR} ${RESULT} PARENT_SCOPE)
 endfunction()
 
-# Install runtime files from the target's directory so its component install also includes them.
 # Export only file names so consumers can resolve them after relocating the SDK.
+function(sight_export_runtime_files target)
+    set_property(TARGET ${target} APPEND PROPERTY SIGHT_RUNTIME_FILES ${ARGN})
+    get_property(export_properties TARGET ${target} PROPERTY EXPORT_PROPERTIES)
+    if(NOT "SIGHT_RUNTIME_FILES" IN_LIST export_properties)
+        set_property(TARGET ${target} APPEND PROPERTY EXPORT_PROPERTIES SIGHT_RUNTIME_FILES)
+    endif()
+endfunction()
+
+# Install runtime files from the target's directory so its component install also includes them.
 function(sight_install_runtime_files target)
     cmake_parse_arguments(PARSE_ARGV 1 runtime "" "SOURCE_DIR" "FILES")
     if(NOT runtime_SOURCE_DIR OR NOT runtime_FILES OR runtime_UNPARSED_ARGUMENTS)
@@ -1351,12 +1359,7 @@ function(sight_install_runtime_files target)
         list(APPEND sources "${runtime_SOURCE_DIR}/${name}")
     endforeach()
     install(FILES ${sources} DESTINATION "${SIGHT_MODULE_LIB_PREFIX}")
-
-    set_property(TARGET ${target} APPEND PROPERTY SIGHT_RUNTIME_FILES ${runtime_FILES})
-    get_property(export_properties TARGET ${target} PROPERTY EXPORT_PROPERTIES)
-    if(NOT "SIGHT_RUNTIME_FILES" IN_LIST export_properties)
-        set_property(TARGET ${target} APPEND PROPERTY EXPORT_PROPERTIES SIGHT_RUNTIME_FILES)
-    endif()
+    sight_export_runtime_files(${target} ${runtime_FILES})
 endfunction()
 
 # This function must be called at the end of the main CMakeLists.txt

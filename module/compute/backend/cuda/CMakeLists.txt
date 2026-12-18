@@ -15,6 +15,9 @@ add_dependencies(module_compute_cuda sight_compute_cuda_probe)
 install(TARGETS sight_compute_cuda_probe LIBRARY DESTINATION "${SIGHT_MODULE_LIB_PREFIX}"
         RUNTIME DESTINATION "${SIGHT_MODULE_LIB_PREFIX}"
 )
+sight_export_runtime_files(
+    module_compute_cuda "${CMAKE_SHARED_LIBRARY_PREFIX}sight_compute_cuda_probe${CMAKE_SHARED_LIBRARY_SUFFIX}"
+)
 
 target_link_libraries(
     module_compute_cuda PUBLIC compute_image PRIVATE sight_compute_kokkos_cuda CUDA::cudart Threads::Threads

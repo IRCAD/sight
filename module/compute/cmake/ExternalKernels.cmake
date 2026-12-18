@@ -123,7 +123,6 @@ function(sight_compute_add_external_kernels backend compiler)
         set_target_properties(${probe_target} PROPERTIES IMPORTED_IMPLIB "${probe_import_library}")
     endif()
     add_dependencies(${probe_target} ${target}_build)
-    install(FILES "${probe_location}" DESTINATION "${SIGHT_MODULE_LIB_PREFIX}")
 
     set(kokkos_prefix "${CMAKE_CURRENT_BINARY_DIR}/${backend}_build/kokkos_install")
     set(SIGHT_COMPUTE_KOKKOS_${backend_upper}_PREFIX "${kokkos_prefix}" PARENT_SCOPE)

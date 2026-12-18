@@ -8,6 +8,10 @@ sight_compute_stage_kokkos_runtime(module_compute_sycl "${SIGHT_COMPUTE_KOKKOS_S
 
 get_target_property(sycl_kernels_library sight_compute_sycl_kernels IMPORTED_LOCATION)
 install(FILES "${sycl_kernels_library}" DESTINATION "${SIGHT_MODULE_LIB_PREFIX}")
+sight_install_runtime_files(
+    module_compute_sycl SOURCE_DIR "$<TARGET_FILE_DIR:sight_compute_sycl_probe>" FILES
+    "${CMAKE_SHARED_LIBRARY_PREFIX}sight_compute_sycl_probe${CMAKE_SHARED_LIBRARY_SUFFIX}"
+)
 
 if(SIGHT_BUILD_TESTS)
     add_subdirectory(test/ut)
